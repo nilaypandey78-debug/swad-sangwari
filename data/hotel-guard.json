@@ -1,0 +1,31 @@
+{
+  "inHotelOnlyMode": true,
+  "allowOnlineTakeawayDelivery": false,
+  "hotelDiningCode": "4820",
+  "hotelLat": 21.1619,
+  "hotelLng": 81.7892,
+  "hotelRadiusMeters": 250,
+  "tableTokens": {
+    "T1": "51e821ea3fef",
+    "T2": "c6ccff5250a0",
+    "T3": "13fbfd0957e0",
+    "T4": "18291cf87a8a",
+    "T5": "6e67964d2fe5",
+    "T6": "97618a8b62ce",
+    "T7": "ec5dccbc6f6b",
+    "T8": "969851ecda52",
+    "T9": "739a86c5a37f",
+    "T10": "54b91435151c"
+  },
+  "blockedAttempts": [
+    {
+      "id": "blk_1795964686192_bghj",
+      "timestamp": "2026-11-29T15:04:46.192Z",
+      "orderType": "dine-in",
+      "tableId": "T1",
+      "reason": "Unauthorized waiter order attempt",
+      "itemCount": 1,
+      "attemptedTotal": 100
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Swad Sangwari",
+  "description": "Swad Sangwari Family Restaurant & Sweets in Nava Raipur — full vegetarian dining website, scannable table QR ordering menu, and real-time staff admin console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
