@@ -7,10 +7,28 @@ import { RestaurantProvider, useRestaurant } from './context/RestaurantContext.t
 import { HomePage } from './pages/HomePage.tsx';
 import { MenuPage } from './pages/MenuPage.tsx';
 
+const RAW_BASE = import.meta.env.BASE_URL || '/';
+const BASE_PREFIX = RAW_BASE === '/' ? '' : RAW_BASE.replace(/\/+$/, '');
+
+function stripBase(pathname: string): string {
+  if (BASE_PREFIX && pathname.startsWith(BASE_PREFIX)) {
+    const rest = pathname.slice(BASE_PREFIX.length);
+    return rest.startsWith('/') ? rest : `/${rest}`;
+  }
+  return pathname || '/';
+}
+
+function withBase(path: string): string {
+  if (!BASE_PREFIX) return path;
+  if (path === '/') return `${BASE_PREFIX}/`;
+  return `${BASE_PREFIX}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 function getLocationState() {
   const url = new URL(window.location.href);
   return {
-    pathname: url.pathname,
+    pathname: stripBase(url.pathname),
+    hash: url.hash,
     category: url.searchParams.get('category'),
     table: url.searchParams.get('table'),
   };
@@ -23,7 +41,13 @@ function AppShell() {
 
   const tableMatch = loc.pathname.match(/^\/table\/([^/]+)$/i);
   const resolvedTableParam = loc.table || tableMatch?.[1] || null;
-  const isMenuRoute = loc.pathname.startsWith('/menu') || Boolean(tableMatch);
+  const isMenuRoute =
+    loc.pathname.startsWith('/menu') ||
+    loc.pathname.endsWith('/menu') ||
+    loc.pathname.endsWith('/menu/') ||
+    loc.hash.startsWith('#/menu') ||
+    Boolean(tableMatch) ||
+    Boolean(loc.table);
 
   const navigate = useCallback((path: string) => {
     if (
@@ -31,10 +55,10 @@ function AppShell() {
       path.startsWith('/admin') ||
       path.startsWith('/waiter')
     ) {
-      window.location.href = path;
+      window.location.href = withBase(path);
       return;
     }
-    window.history.pushState({}, '', path);
+    window.history.pushState({}, '', withBase(path));
     const next = getLocationState();
     setLoc(next);
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -43,7 +67,11 @@ function AppShell() {
   useEffect(() => {
     const onPop = () => setLoc(getLocationState());
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    window.addEventListener('hashchange', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('hashchange', onPop);
+    };
   }, []);
 
   // Support /table/T1 or ?table=T1 direct QR landing URLs

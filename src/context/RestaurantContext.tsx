@@ -7,6 +7,11 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import {
+  INITIAL_CATEGORIES,
+  INITIAL_ITEMS,
+  INITIAL_TABLES,
+} from '../data/initialMenu.ts';
 import type {
   BlockedOrderAttempt,
   CartEntry,
@@ -117,12 +122,17 @@ const DEFAULT_HOTEL_POLICY: HotelPublicPolicy = {
   hotelRadiusMeters: 250,
 };
 
+const SEEDED_TABLES: TableInfo[] = INITIAL_TABLES.map((t) => ({
+  ...t,
+  updatedAt: new Date().toISOString(),
+}));
+
 export function RestaurantProvider({ children }: { children: React.ReactNode }) {
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [categories, setCategories] = useState<MenuCategory[]>([]);
-  const [items, setItems] = useState<MenuItem[]>([]);
-  const [tables, setTables] = useState<TableInfo[]>([]);
+  const [categories, setCategories] = useState<MenuCategory[]>(INITIAL_CATEGORIES);
+  const [items, setItems] = useState<MenuItem[]>(INITIAL_ITEMS);
+  const [tables, setTables] = useState<TableInfo[]>(SEEDED_TABLES);
   const [orders, setOrders] = useState<Order[]>([]);
   const [isCartOpen, setCartOpen] = useState(false);
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
@@ -186,10 +196,18 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   }, [trackedOrderIds]);
 
   const applyFullState = useCallback((state: RestaurantState) => {
-    setCategories(state.categories);
-    setItems(state.items);
-    setTables(state.tables);
-    setOrders(state.orders);
+    if (Array.isArray(state.categories) && state.categories.length > 0) {
+      setCategories(state.categories);
+    }
+    if (Array.isArray(state.items) && state.items.length > 0) {
+      setItems(state.items);
+    }
+    if (Array.isArray(state.tables) && state.tables.length > 0) {
+      setTables(state.tables);
+    }
+    if (Array.isArray(state.orders)) {
+      setOrders(state.orders);
+    }
     if (state.hotelPolicy) {
       setHotelPolicy(state.hotelPolicy);
     }
@@ -376,16 +394,8 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     let active = true;
-
-    // Initial REST fetch so UI renders immediately even before WS handshake
-    fetch('/api/state')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Failed to load'))))
-      .then((data: RestaurantState) => {
-        if (active) applyFullState(data);
-      })
-      .catch(() => {
-        if (active) setLoading(false);
-      });
+    let apiReachable = false;
+    let wsEverOpened = false;
 
     const connectWs = () => {
       if (!active) return;
@@ -394,6 +404,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       wsRef.current = ws;
 
       ws.onopen = () => {
+        wsEverOpened = true;
         if (active) setConnected(true);
       };
 
@@ -409,7 +420,10 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       ws.onclose = () => {
         if (!active) return;
         setConnected(false);
-        reconnectTimerRef.current = window.setTimeout(connectWs, 2000);
+        // If running on a static host (e.g. GitHub Pages) with no backend, stop reconnecting
+        if (apiReachable || wsEverOpened) {
+          reconnectTimerRef.current = window.setTimeout(connectWs, 2000);
+        }
       };
 
       ws.onerror = () => {
@@ -417,7 +431,24 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       };
     };
 
-    connectWs();
+    // Initial REST fetch so UI syncs live backend data when server.ts is running
+    fetch('/api/state')
+      .then((r) => {
+        const ct = r.headers.get('content-type') || '';
+        if (!r.ok || !ct.includes('application/json')) {
+          return Promise.reject(new Error('Static host or non-JSON response'));
+        }
+        return r.json() as Promise<RestaurantState>;
+      })
+      .then((data: RestaurantState) => {
+        if (!active) return;
+        apiReachable = true;
+        applyFullState(data);
+        connectWs();
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
       active = false;
