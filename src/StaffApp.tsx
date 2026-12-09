@@ -27,17 +27,34 @@ import { WaiterPage } from './pages/WaiterPage.tsx';
 type StaffView = 'hub' | 'admin' | 'waiter';
 
 const SESSION_UNLOCK_KEY = 'swad_staff_unlocked';
+const RAW_BASE = import.meta.env.BASE_URL || '/';
+const BASE_PREFIX = RAW_BASE === '/' ? '' : RAW_BASE.replace(/\/+$/, '');
+
+function stripBase(pathname: string): string {
+  if (BASE_PREFIX && pathname.startsWith(BASE_PREFIX)) {
+    const rest = pathname.slice(BASE_PREFIX.length);
+    return rest.startsWith('/') ? rest : `/${rest}`;
+  }
+  return pathname || '/';
+}
+
+function withBase(path: string): string {
+  if (!BASE_PREFIX) return path;
+  if (path === '/') return `${BASE_PREFIX}/`;
+  return `${BASE_PREFIX}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 function parseStaffRoute(): { view: StaffView; table: string | null; tab: string | null } {
   const url = new URL(window.location.href);
-  const p = url.pathname.toLowerCase();
+  const p = stripBase(url.pathname).toLowerCase();
+  const viewParam = url.searchParams.get('view')?.toLowerCase();
   const table = url.searchParams.get('table');
   const tab = url.searchParams.get('tab');
 
-  if (p.startsWith('/waiter') || p.startsWith('/staff/waiter')) {
+  if (viewParam === 'waiter' || p.startsWith('/waiter') || p.startsWith('/staff/waiter')) {
     return { view: 'waiter', table, tab };
   }
-  if (p.startsWith('/admin') || p.startsWith('/staff/admin')) {
+  if (viewParam === 'admin' || p.startsWith('/admin') || p.startsWith('/staff/admin')) {
     return { view: 'admin', table, tab };
   }
   return { view: 'hub', table, tab };
@@ -77,10 +94,10 @@ function StaffPortalShell() {
       path.startsWith('/menu') ||
       path.startsWith('/table/')
     ) {
-      window.location.href = path;
+      window.location.href = withBase(path);
       return;
     }
-    window.history.pushState({}, '', path);
+    window.history.pushState({}, '', withBase(path));
     setRoute(parseStaffRoute());
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
@@ -636,7 +653,7 @@ function StaffPortalShell() {
                       <ClipboardList className="h-6 w-6" />
                     </div>
                     <h2 className="mt-4 font-display text-3xl font-semibold group-hover:text-[var(--primary)]">
-                      Kitchen &amp; Manager Console
+                      Admin Panel &amp; Kitchen Console
                     </h2>
                     <p className="mt-2 text-sm text-[var(--muted-foreground)]">
                       Manage live incoming orders from QR tables and waiters,
@@ -644,7 +661,7 @@ function StaffPortalShell() {
                     </p>
                   </div>
                   <span className="mt-6 text-sm font-semibold text-[var(--primary)]">
-                    Open Manager Console →
+                    Open Admin Panel →
                   </span>
                 </button>
 

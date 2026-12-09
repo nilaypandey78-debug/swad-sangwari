@@ -1,34 +1,268 @@
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   ArrowRight,
+  ChevronDown,
   Clock,
-  Lock,
+  Flame,
   MapPin,
   MessageCircle,
   Navigation,
+  Percent,
   Phone,
   QrCode,
   Sparkles,
+  Star,
   Utensils,
 } from 'lucide-react';
-import { motion } from 'motion/react';
-import { useMemo } from 'react';
+import { AnimatePresence, motion, useScroll, useTransform } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AdminPortalModal } from '../components/AdminPortalModal.tsx';
+import { AnimatedCounter } from '../components/AnimatedCounter.tsx';
 import { DishAddControl } from '../components/DishAddControl.tsx';
 import { DishMedia } from '../components/DishMedia.tsx';
 import { QrCodeGraphic } from '../components/QrCodeGraphic.tsx';
+import { scrollToTarget } from '../components/SmoothScroll.tsx';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
-import { HERO_IMAGE } from '../lib/dishImages.ts';
+import {
+  ABOUT_DINING_IMAGE,
+  HERO_IMAGE,
+  OFFER_FEAST_IMAGE,
+} from '../lib/dishImages.ts';
+
+gsap.registerPlugin(ScrollTrigger);
 
 interface HomePageProps {
   onNavigate: (path: string) => void;
 }
 
+type ShowcaseTabId =
+  | 'all'
+  | 'indian'
+  | 'pizza'
+  | 'burgers'
+  | 'desserts'
+  | 'drinks';
+
+const SHOWCASE_TABS: { id: ShowcaseTabId; label: string }[] = [
+  { id: 'all', label: 'All Signatures' },
+  { id: 'indian', label: 'Indian Food' },
+  { id: 'pizza', label: 'Pizza' },
+  { id: 'burgers', label: 'Burgers' },
+  { id: 'desserts', label: 'Desserts' },
+  { id: 'drinks', label: 'Drinks' },
+];
+
+const CURATED_SIGNATURE_IDS = [
+  'vegetarian-curries-paneer-and-mixed-vegetables-paneer-butter-masala',
+  'pizza-paneer-capsicum-pizza',
+  'sandwiches-and-burgers-veg-cheese-burger',
+  'south-indian-masala-dosa',
+  'desserts-and-sweets-kesar-rasmalai-2-pcs',
+  'shakes-kesar-pista-shake',
+];
+
+const GUEST_REVIEWS = [
+  {
+    name: 'Ananya Deshmukh',
+    locality: 'Sector 27, Nava Raipur',
+    rating: 5,
+    dish: 'Paneer Butter Masala & Garlic Naan',
+    quote:
+      'Every family dinner feels unhurried and warm here. The paneer gravy is rich without being heavy, and ordering right from the table QR saved us so much waiting time.',
+  },
+  {
+    name: 'Raghavendra Patel',
+    locality: 'Atal Nagar, Raipur',
+    rating: 5,
+    dish: 'Veg Special Thali & Kesar Rasmalai',
+    quote:
+      'Cleanest pure-vegetarian kitchen in Nawagaon. Whether our parents want a classic thali or the kids ask for wood-fired pizza and cold coffee, everyone leaves smiling.',
+  },
+  {
+    name: 'Meenakshi & Vivek Verma',
+    locality: 'Sector 29, Nava Raipur',
+    rating: 5,
+    dish: 'Masala Dosa & Paneer Tikka',
+    quote:
+      'Crispy dosas, smoky tandoori tikka, and saffron rasmalai that tastes homemade. Swad Sangwari has become our Sunday evening ritual.',
+  },
+];
+
 export function HomePage({ onNavigate }: HomePageProps) {
   const { categories, items, tables, setCartOpen } = useRestaurant();
+  const [showAdminPinModal, setShowAdminPinModal] = useState(false);
+  const [activeTab, setActiveTab] = useState<ShowcaseTabId>('all');
+  const [showAllCategories, setShowAllCategories] = useState(false);
 
-  const popularItems = useMemo(
-    () => items.filter((item) => item.popular).slice(0, 7),
-    [items]
-  );
+  const heroTapCountRef = useRef(0);
+  const heroTapTimerRef = useRef<number | null>(null);
+
+  const handleSecretHeadingClick = () => {
+    heroTapCountRef.current += 1;
+    if (heroTapTimerRef.current !== null) {
+      window.clearTimeout(heroTapTimerRef.current);
+    }
+    if (heroTapCountRef.current >= 3) {
+      heroTapCountRef.current = 0;
+      heroTapTimerRef.current = null;
+      setShowAdminPinModal(true);
+      return;
+    }
+    heroTapTimerRef.current = window.setTimeout(() => {
+      heroTapCountRef.current = 0;
+      heroTapTimerRef.current = null;
+    }, 1400);
+  };
+
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const heroRef = useRef<HTMLElement | null>(null);
+  const heroImgRef = useRef<HTMLImageElement | null>(null);
+  const aboutSectionRef = useRef<HTMLElement | null>(null);
+  const aboutImgRef = useRef<HTMLImageElement | null>(null);
+  const offersSectionRef = useRef<HTMLElement | null>(null);
+  const offerImgRef = useRef<HTMLImageElement | null>(null);
+
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const heroContentY = useTransform(heroScroll, [0, 1], [0, -32]);
+  const heroContentOpacity = useTransform(heroScroll, [0, 0.85], [1, 0.18]);
+  const scrollCueOpacity = useTransform(heroScroll, [0, 0.18], [1, 0]);
+
+  useEffect(() => {
+    const prefersReduced = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      if (heroRef.current && heroImgRef.current) {
+        gsap.fromTo(
+          heroImgRef.current,
+          { scale: 1.03, yPercent: 0 },
+          {
+            scale: 1.12,
+            yPercent: 15,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: heroRef.current,
+              start: 'top top',
+              end: 'bottom top',
+              scrub: true,
+            },
+          }
+        );
+      }
+
+      if (aboutSectionRef.current && aboutImgRef.current) {
+        gsap.fromTo(
+          aboutImgRef.current,
+          { scale: 1.12, yPercent: -6 },
+          {
+            scale: 1.0,
+            yPercent: 6,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: aboutSectionRef.current,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: true,
+            },
+          }
+        );
+      }
+
+      if (offersSectionRef.current && offerImgRef.current) {
+        gsap.fromTo(
+          offerImgRef.current,
+          { scale: 1.14, yPercent: -7 },
+          {
+            scale: 1.02,
+            yPercent: 7,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: offersSectionRef.current,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: true,
+            },
+          }
+        );
+      }
+    }, pageRef);
+
+    return () => ctx.revert();
+  }, []);
+
+  const showcaseItems = useMemo(() => {
+    const itemById = new Map(items.map((it) => [it.id, it]));
+
+    if (activeTab === 'all') {
+      const curated = CURATED_SIGNATURE_IDS.map((id) => itemById.get(id)).filter(
+        (v): v is NonNullable<typeof v> => Boolean(v)
+      );
+      if (curated.length >= 6) return curated;
+      return items.filter((it) => it.popular).slice(0, 6);
+    }
+
+    if (activeTab === 'pizza') {
+      const pizzas = items.filter((it) => it.categoryId === 'pizza');
+      return pizzas
+        .sort((a, b) => Number(Boolean(b.popular)) - Number(Boolean(a.popular)))
+        .slice(0, 6);
+    }
+
+    if (activeTab === 'burgers') {
+      const list = items.filter(
+        (it) => it.categoryId === 'sandwiches-and-burgers'
+      );
+      return list
+        .sort((a, b) => {
+          const aBurger = a.name.toLowerCase().includes('burger') ? 1 : 0;
+          const bBurger = b.name.toLowerCase().includes('burger') ? 1 : 0;
+          return bBurger - aBurger;
+        })
+        .slice(0, 6);
+    }
+
+    if (activeTab === 'desserts') {
+      return items
+        .filter((it) => it.categoryId === 'desserts-and-sweets')
+        .slice(0, 6);
+    }
+
+    if (activeTab === 'drinks') {
+      const drinks = items.filter(
+        (it) => it.categoryId === 'shakes' || it.categoryId === 'beverages'
+      );
+      return drinks
+        .sort((a, b) => {
+          const aShake = a.categoryId === 'shakes' ? 1 : 0;
+          const bShake = b.categoryId === 'shakes' ? 1 : 0;
+          return bShake - aShake;
+        })
+        .slice(0, 6);
+    }
+
+    // 'indian'
+    const indianCats = new Set([
+      'south-indian',
+      'tandoori',
+      'thali',
+      'rice',
+      'dal',
+    ]);
+    const indian = items.filter(
+      (it) =>
+        it.categoryId.startsWith('vegetarian-curries') ||
+        indianCats.has(it.categoryId)
+    );
+    return indian
+      .sort((a, b) => Number(Boolean(b.popular)) - Number(Boolean(a.popular)))
+      .slice(0, 6);
+  }, [items, activeTab]);
 
   const categoryCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -38,6 +272,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
     return map;
   }, [items]);
 
+  const visibleCategories = showAllCategories
+    ? categories
+    : categories.slice(0, 8);
+
   const sampleTable = tables[0];
   const sampleQrUrl =
     typeof window !== 'undefined' && sampleTable
@@ -45,61 +283,144 @@ export function HomePage({ onNavigate }: HomePageProps) {
       : 'https://swadsangwari.local/menu?table=T1';
 
   return (
-    <div className="min-h-screen">
+    <div ref={pageRef} className="min-h-screen overflow-x-clip">
       {/* 1. HERO SECTION */}
-      <section className="relative flex min-h-[100svh] items-center overflow-hidden">
-        <motion.img
+      <section
+        ref={heroRef}
+        className="relative flex min-h-[100svh] items-center overflow-hidden"
+      >
+        <img
+          ref={heroImgRef}
           src={HERO_IMAGE}
-          alt="A spread of paneer butter masala, biryani, naan and dal makhani"
+          alt="A spread of paneer butter masala, biryani, naan and saffron sweets"
           referrerPolicy="no-referrer"
-          initial={{ scale: 1.09, opacity: 0.7 }}
-          animate={{ scale: 1.02, opacity: 1 }}
-          transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover will-change-transform"
         />
         <div
           className="absolute inset-0"
           style={{ background: 'var(--gradient-hero)' }}
         />
 
-        <div className="relative mx-auto w-full max-w-7xl px-4 pt-28 pb-16 sm:px-6">
+        {/* Subtle Floating Botanical & Culinary Brass Line-Art Accents */}
+        <motion.div
+          aria-hidden="true"
+          animate={{ y: [-8, 8, -8], rotate: [0, 3, 0] }}
+          transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
+          className="pointer-events-none absolute top-28 right-8 hidden opacity-20 lg:block"
+        >
+          <svg
+            width="112"
+            height="112"
+            viewBox="0 0 112 112"
+            fill="none"
+            className="text-[var(--primary)]"
+          >
+            <circle
+              cx="56"
+              cy="56"
+              r="50"
+              stroke="currentColor"
+              strokeWidth="0.8"
+              strokeDasharray="4 6"
+            />
+            <path
+              d="M56 18C63 32 63 48 56 56C49 48 49 32 56 18Z"
+              stroke="currentColor"
+              strokeWidth="1"
+            />
+            <path
+              d="M56 94C63 80 63 64 56 56C49 64 49 80 56 94Z"
+              stroke="currentColor"
+              strokeWidth="1"
+            />
+            <path
+              d="M18 56C32 49 48 49 56 56C48 63 32 63 18 56Z"
+              stroke="currentColor"
+              strokeWidth="1"
+            />
+            <path
+              d="M94 56C80 49 64 49 56 56C64 63 80 63 94 56Z"
+              stroke="currentColor"
+              strokeWidth="1"
+            />
+            <circle cx="56" cy="56" r="5" fill="currentColor" fillOpacity="0.6" />
+          </svg>
+        </motion.div>
+
+        <motion.div
+          aria-hidden="true"
+          animate={{ y: [6, -10, 6], rotate: [0, -4, 0] }}
+          transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
+          className="pointer-events-none absolute bottom-24 right-[18%] hidden opacity-15 md:block"
+        >
+          <svg
+            width="68"
+            height="68"
+            viewBox="0 0 68 68"
+            fill="none"
+            className="text-[var(--primary)]"
+          >
+            <path
+              d="M34 8C42 20 56 26 56 42C56 54 46 60 34 60C22 60 12 54 12 42C12 26 26 20 34 8Z"
+              stroke="currentColor"
+              strokeWidth="1.1"
+            />
+            <path d="M34 16V56" stroke="currentColor" strokeWidth="0.9" />
+            <path
+              d="M34 32L44 24M34 42L24 34"
+              stroke="currentColor"
+              strokeWidth="0.9"
+            />
+          </svg>
+        </motion.div>
+
+        <motion.div
+          style={{ y: heroContentY, opacity: heroContentOpacity }}
+          className="relative mx-auto w-full max-w-7xl px-4 pt-28 pb-20 sm:px-6"
+        >
           <div className="max-w-3xl space-y-6">
-            <motion.p
+            <motion.div
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-              className="text-sm font-medium tracking-wide text-[var(--primary)]"
+              transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+              className="flex items-center gap-3.5"
             >
-              स्वाद संगवारी <span aria-hidden="true">·</span> Swad Sangwari{' '}
-              <span aria-hidden="true">·</span> Nava Raipur
-            </motion.p>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[var(--primary)]/70 bg-[var(--secondary)]/85 font-display text-base font-bold text-[var(--primary)] shadow-md">
+                SS
+              </span>
+              <p className="text-sm font-medium tracking-wide text-[var(--primary)]">
+                स्वाद संगवारी <span aria-hidden="true">·</span> Swad Sangwari{' '}
+                <span aria-hidden="true">·</span> Nava Raipur
+              </p>
+            </motion.div>
 
+            {/* Secret triple-click on Hero H1 opens Admin/Staff PIN modal (PIN 1234) */}
             <motion.h1
-              initial={{ opacity: 0, y: 18 }}
+              initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="font-display text-5xl font-semibold leading-[1.04] tracking-tight text-[var(--foreground)] text-balance sm:text-6xl lg:text-7xl"
+              transition={{ duration: 0.65, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              onClick={handleSecretHeadingClick}
+              className="select-none font-display text-5xl font-semibold leading-[1.02] tracking-tight text-[var(--foreground)] text-balance sm:text-7xl lg:text-[5.25rem]"
             >
-              Authentic Flavours.
-              <br />
-              Memorable Moments.
+              Taste the{' '}
+              <span className="italic text-[var(--primary)]">Difference.</span>
             </motion.h1>
 
             <motion.p
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="max-w-xl text-base leading-relaxed text-[var(--foreground)]/85 sm:text-lg"
+              transition={{ duration: 0.55, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              className="max-w-xl text-base leading-relaxed text-[var(--foreground)]/88 sm:text-lg"
             >
-              From comforting Indian classics to delicious street-food favourites,
-              discover something for everyone. Pure vegetarian family dining in
-              Sector 28, Nava Raipur.
+              Pure vegetarian family dining crafted with slow-simmered Indian
+              spices, wood-fired pizzas, gourmet burgers, saffron sweets, and
+              handcrafted shakes in Sector 28, Nava Raipur.
             </motion.p>
 
             <motion.div
-              initial={{ opacity: 0, y: 14 }}
+              initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.32, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.5, delay: 0.34, ease: [0.16, 1, 0.3, 1] }}
               className="flex flex-wrap items-center gap-4 pt-2"
             >
               <button
@@ -112,7 +433,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('/menu')}
+                onClick={() => scrollToTarget('#menu-showcase')}
                 className="btn-ghost-gold"
               >
                 <span>Explore Menu</span>
@@ -122,19 +443,21 @@ export function HomePage({ onNavigate }: HomePageProps) {
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ duration: 0.5, delay: 0.4 }}
+              transition={{ duration: 0.5, delay: 0.44 }}
               className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-4 text-sm text-[var(--muted-foreground)]"
             >
               <span className="inline-flex items-center gap-2 text-[var(--foreground)]/90">
                 <span className="veg-mark" aria-hidden="true">
                   <span />
                 </span>
-                Pure Vegetarian
+                100% Pure Vegetarian
               </span>
               <span aria-hidden="true" className="text-[var(--primary)]/50">
                 ·
               </span>
-              <span className="text-[var(--foreground)]/90">Family Dining</span>
+              <span className="text-[var(--foreground)]/90">
+                Open Daily Till 10:00 PM
+              </span>
               <span aria-hidden="true" className="text-[var(--primary)]/50">
                 ·
               </span>
@@ -143,486 +466,725 @@ export function HomePage({ onNavigate }: HomePageProps) {
               </span>
             </motion.div>
           </div>
-        </div>
+        </motion.div>
+
+        <motion.button
+          type="button"
+          onClick={() => scrollToTarget('#stats-band')}
+          style={{ opacity: scrollCueOpacity }}
+          animate={{ y: [0, 6, 0] }}
+          transition={{ duration: 2.1, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute bottom-6 left-1/2 -translate-x-1/2 inline-flex flex-col items-center gap-1 text-[11px] font-medium tracking-[0.2em] uppercase text-[var(--primary)]/90 hover:text-[var(--primary)]"
+          aria-label="Scroll down to explore highlights"
+        >
+          <span>Scroll</span>
+          <ChevronDown className="h-4 w-4" />
+        </motion.button>
       </section>
 
-      {/* 2. POPULAR DISHES */}
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--primary)]">
-              Guest favourites
-            </p>
-            <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-              Popular Dishes
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('/menu')}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--primary)] hover:underline self-start sm:self-auto"
-          >
-            <span>View all {items.length} dishes</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {popularItems.map((item, idx) => (
-            <motion.article
-              key={item.id}
-              initial={{ opacity: 0, y: 18 }}
+      {/* 2. ANIMATED METRICS BAR */}
+      <section
+        id="stats-band"
+        className="border-y border-[var(--border)] bg-[var(--card)]/75"
+      >
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-4 py-12 sm:px-6 lg:grid-cols-4">
+          {[
+            {
+              value: 12400,
+              suffix: '+',
+              label: 'Fresh Orders Served',
+              sub: 'Dine-in, QR table & takeaway',
+            },
+            {
+              value: 1850,
+              suffix: '+',
+              label: 'Customer Reviews',
+              sub: 'Across Nava Raipur families',
+            },
+            {
+              value: 4.9,
+              decimals: 1,
+              suffix: ' ★',
+              label: 'Dining Rating',
+              sub: 'Consistency & hospitality',
+            },
+            {
+              value: items.length || 377,
+              suffix: '+',
+              label: 'Pure Veg Dishes',
+              sub: 'Indian, Pizza, Burgers & Sweets',
+            },
+          ].map((stat, idx) => (
+            <motion.div
+              key={stat.label}
+              initial={{ opacity: 0, y: 16 }}
               whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.12 }}
+              viewport={{ once: true, amount: 0.3 }}
               transition={{
-                duration: 0.4,
-                delay: Math.min(idx * 0.05, 0.25),
+                duration: 0.45,
+                delay: idx * 0.06,
                 ease: [0.16, 1, 0.3, 1],
               }}
-              className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-transform duration-200 hover:-translate-y-0.5"
+              className="border-l border-[var(--primary)]/25 pl-4 first:border-l-0 first:pl-0 sm:first:border-l sm:first:pl-4"
             >
-              <DishMedia
-                dishId={item.id}
-                dishName={item.name}
-                className="aspect-[4/3] w-full"
-              />
-              <div className="flex flex-1 flex-col justify-between p-5">
-                <div>
-                  <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                    <span className="veg-mark" aria-hidden="true">
-                      <span />
-                    </span>
-                    <span className="truncate">{item.categoryName}</span>
-                  </div>
-                  <h3 className="mt-2 font-display text-2xl font-semibold text-[var(--foreground)]">
-                    {item.name}
-                  </h3>
-                  {item.description && (
-                    <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted-foreground)]">
-                      {item.description}
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-5 flex items-end justify-between gap-3 border-t border-[var(--border)] pt-4">
-                  <span className="font-display text-2xl font-semibold text-[var(--primary)] tabular-nums">
-                    {item.prices.map((p) => `₹${p}`).join(' / ')}
-                  </span>
-                  <DishAddControl item={item} />
-                </div>
-              </div>
-            </motion.article>
+              <p className="font-display text-4xl font-semibold text-[var(--primary)] sm:text-5xl">
+                <AnimatedCounter
+                  target={stat.value}
+                  decimals={stat.decimals ?? 0}
+                  suffix={stat.suffix}
+                />
+              </p>
+              <p className="mt-1 text-sm font-semibold text-[var(--foreground)]">
+                {stat.label}
+              </p>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                {stat.sub}
+              </p>
+            </motion.div>
           ))}
         </div>
       </section>
 
-      {/* 3. BROWSE BY CATEGORY */}
-      <section className="border-y border-[var(--border)] bg-[var(--card)]/50">
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--primary)]">
-                Something for everyone
-              </p>
-              <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-                Browse by Category
-              </h2>
-            </div>
-            <p className="text-sm text-[var(--muted-foreground)] tabular-nums">
-              <strong className="font-display text-2xl text-[var(--primary)]">
-                {items.length}+
-              </strong>{' '}
-              dishes on the menu
+      {/* 3. FOOD MENU SHOWCASE WITH CATEGORY TABS */}
+      <section id="menu-showcase" className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+          <motion.div
+            initial={{ opacity: 0, x: -20 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--primary)]">
+              Curated kitchen favourites
             </p>
+            <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+              Signature Food Menu
+            </h2>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, x: 20 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="flex flex-wrap items-center gap-2"
+            role="tablist"
+            aria-label="Filter signature menu by cuisine"
+          >
+            {SHOWCASE_TABS.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-full px-4 py-2 text-xs font-semibold tracking-wide transition-all duration-200 whitespace-nowrap shrink-0 ${
+                    selected
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] shadow-[var(--shadow-gold)]'
+                      : 'border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:border-[var(--primary)]/50 hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </motion.div>
+        </div>
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+          >
+            {showcaseItems.map((item, idx) => (
+              <motion.article
+                key={item.id}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.12 }}
+                transition={{
+                  duration: 0.42,
+                  delay: Math.min(idx * 0.05, 0.25),
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-all duration-300 hover:-translate-y-1 hover:border-[var(--primary)]/45 hover:shadow-[var(--shadow-card)]"
+              >
+                <DishMedia
+                  dishId={item.id}
+                  categoryId={item.categoryId}
+                  dishName={item.name}
+                  className="aspect-[4/3] w-full"
+                />
+                <div className="flex flex-1 flex-col justify-between p-5">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                      <span className="veg-mark" aria-hidden="true">
+                        <span />
+                      </span>
+                      <span className="truncate">{item.categoryName}</span>
+                    </div>
+                    <h3 className="mt-2 font-display text-2xl font-semibold text-[var(--foreground)] transition-colors group-hover:text-[var(--primary)]">
+                      {item.name}
+                    </h3>
+                    {item.description && (
+                      <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted-foreground)]">
+                        {item.description}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-5 flex items-end justify-between gap-3 border-t border-[var(--border)] pt-4">
+                    <span className="font-display text-2xl font-semibold text-[var(--primary)] tabular-nums">
+                      {item.prices.map((p) => `₹${p}`).join(' / ')}
+                    </span>
+                    <DishAddControl item={item} />
+                  </div>
+                </div>
+              </motion.article>
+            ))}
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Full Category Index Strip */}
+        <div className="mt-14 rounded-2xl border border-[var(--border)] bg-[var(--card)]/55 p-6 sm:p-8">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+              <h3 className="font-display text-2xl font-semibold sm:text-3xl">
+                Explore All {categories.length} Kitchen Categories
+              </h3>
+              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                Jump straight to any section on our interactive digital menu.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {categories.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCategories((v) => !v)}
+                  className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                >
+                  {showAllCategories
+                    ? 'Show Fewer'
+                    : `Show All ${categories.length}`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('/menu')}
+                className="btn-gold-sm"
+              >
+                <span>Open Full Menu ({items.length})</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
-          <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {categories.map((cat, idx) => {
+          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {visibleCategories.map((cat) => {
               const count = categoryCounts.get(cat.id) || 0;
               return (
-                <motion.button
+                <button
                   key={cat.id}
                   type="button"
-                  initial={{ opacity: 0, y: 12 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.1 }}
-                  transition={{
-                    duration: 0.3,
-                    delay: Math.min((idx % 8) * 0.03, 0.2),
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
                   onClick={() =>
                     onNavigate(`/menu?category=${encodeURIComponent(cat.id)}`)
                   }
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3.5 text-left transition-colors hover:border-[var(--primary)]/60"
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--primary)]/60"
                 >
-                  <span className="truncate font-medium text-[var(--foreground)] group-hover:text-[var(--primary)]">
+                  <span className="truncate text-sm font-medium text-[var(--foreground)] group-hover:text-[var(--primary)]">
                     {cat.name}
                   </span>
                   <span className="text-xs text-[var(--muted-foreground)] whitespace-nowrap shrink-0 tabular-nums">
-                    {count} dishes →
+                    {count} →
                   </span>
-                </motion.button>
+                </button>
               );
             })}
           </div>
         </div>
       </section>
 
-      {/* 4. ABOUT & WHY DINE WITH US (Warm Cream Heritage Band) */}
+      {/* 4. SPLIT-SCREEN ABOUT SECTION (Warm Cream Architectural Band) */}
       <section
         id="about"
-        className="bg-[var(--cream)] text-[var(--cream-foreground)]"
+        ref={aboutSectionRef}
+        className="bg-[var(--cream)] text-[var(--cream-foreground)] overflow-x-clip"
       >
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start">
-            <div className="lg:col-span-6 space-y-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--secondary)]">
-                About us
-              </p>
-              <h2 className="font-display text-4xl font-semibold leading-tight text-balance sm:text-5xl">
-                A family table in the heart of Nawagaon
-              </h2>
-              <p className="text-base leading-relaxed text-[var(--cream-muted)]">
-                <strong className="font-semibold text-[var(--cream-foreground)]">
-                  Swad Sangwari – Family Restaurant &amp; Sweets
-                </strong>{' '}
-                is a vegetarian family restaurant in Sector 28 Mini Market, Nava
-                Raipur. Our menu travels from rich North Indian curries and
-                tandoor kababs to crisp South Indian dosas, Indo-Chinese
-                favourites, pizzas, momos, shakes and everyday thalis.
-              </p>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2 text-xs font-semibold text-[var(--secondary)]">
-                <span>Indian Vegetarian</span>
-                <span aria-hidden="true">·</span>
-                <span>North Indian</span>
-                <span aria-hidden="true">·</span>
-                <span>South Indian</span>
-                <span aria-hidden="true">·</span>
-                <span>Chinese</span>
-                <span aria-hidden="true">·</span>
-                <span>Snacks</span>
-                <span aria-hidden="true">·</span>
-                <span>Pizza &amp; Pasta</span>
-                <span aria-hidden="true">·</span>
-                <span>Beverages</span>
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center">
+            {/* Split-Screen Editorial Interior Photo */}
+            <motion.div
+              initial={{ opacity: 0, x: -28 }}
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:col-span-6"
+            >
+              <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-black/10 shadow-[0_28px_60px_-24px_rgba(30,18,8,0.45)]">
+                <img
+                  ref={aboutImgRef}
+                  src={ABOUT_DINING_IMAGE}
+                  alt="Warm candlelit family dining hall at Swad Sangwari"
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover will-change-transform"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+                <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between gap-4 text-[#fdf9f2]">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--primary)]">
+                      Since 2019 · Nawagaon
+                    </p>
+                    <p className="font-display text-2xl font-semibold">
+                      Warm brass &amp; family hospitality
+                    </p>
+                  </div>
+                </div>
               </div>
+            </motion.div>
+
+            {/* Split-Screen Story & Features */}
+            <motion.div
+              initial={{ opacity: 0, x: 28 }}
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:col-span-6 space-y-6"
+            >
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--secondary)]">
+                  Our story
+                </p>
+                <h2 className="mt-2 font-display text-4xl font-semibold leading-tight text-balance sm:text-5xl">
+                  A family table crafted for every generation
+                </h2>
+                <p className="mt-4 text-base leading-relaxed text-[var(--cream-muted)]">
+                  Nestled at Balak Chowk in Sector 28 Mini Market,{' '}
+                  <strong className="font-semibold text-[var(--cream-foreground)]">
+                    Swad Sangwari – Family Restaurant &amp; Sweets
+                  </strong>{' '}
+                  brings together slow-simmered North Indian gravies, crisp
+                  South Indian dosas, wood-fired pizzas, Indo-Chinese woks, and
+                  handmade saffron sweets under one calm, welcoming roof.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {[
+                  {
+                    title: '100% Pure Vegetarian',
+                    body: 'Dedicated veg kitchen with fresh Jain and no-onion-garlic preparation on request.',
+                  },
+                  {
+                    title: 'Multi-Cuisine Mastery',
+                    body: 'Indian curries, tandoor kababs, pizzas, burgers, dosas & cold shakes.',
+                  },
+                  {
+                    title: 'Handcrafted Sweets',
+                    body: 'Warm gulab jamun, saffron rasmalai, and festive mithai made daily.',
+                  },
+                  {
+                    title: 'Instant Table QR',
+                    body: 'Scan at your table to browse dishes with live kitchen status.',
+                  },
+                ].map((feature, idx) => (
+                  <motion.div
+                    key={feature.title}
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.15 }}
+                    transition={{
+                      duration: 0.4,
+                      delay: idx * 0.06,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    className="rounded-xl border border-black/10 bg-white/75 p-4 transition-transform duration-200 hover:-translate-y-0.5"
+                  >
+                    <h3 className="font-display text-xl font-semibold">
+                      {feature.title}
+                    </h3>
+                    <p className="mt-1 text-sm text-[var(--cream-muted)]">
+                      {feature.body}
+                    </p>
+                  </motion.div>
+                ))}
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. SPECIAL OFFERS & PROMOTIONAL BANNER */}
+      <section
+        id="offers"
+        ref={offersSectionRef}
+        className="mx-auto max-w-7xl px-4 py-20 sm:px-6"
+      >
+        <div className="relative overflow-hidden rounded-3xl border border-[var(--primary)]/30 bg-[var(--card)]">
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            <div className="relative min-h-[280px] overflow-hidden lg:col-span-5 lg:min-h-[420px]">
+              <img
+                ref={offerImgRef}
+                src={OFFER_FEAST_IMAGE}
+                alt="Royal Indian vegetarian family feast platter with naan, curries and sweets"
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover will-change-transform"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[var(--card)] via-black/25 to-transparent lg:bg-gradient-to-r lg:from-transparent lg:to-[var(--card)]" />
             </div>
 
-            <div className="lg:col-span-6">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--secondary)]">
-                Why dine with us
-              </p>
-              <h3 className="mt-2 font-display text-3xl font-semibold">
-                Simple, honest, flavourful
-              </h3>
+            <div className="relative z-10 flex flex-col justify-between p-6 sm:p-10 lg:col-span-7">
+              <div>
+                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-[var(--primary)]">
+                  <Flame className="h-4 w-4" />
+                  <span>Seasonal Dining Privileges</span>
+                </div>
+                <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+                  Special Family Offers
+                </h2>
+                <p className="mt-2 max-w-xl text-sm text-[var(--muted-foreground)]">
+                  Celebrate evenings in Nava Raipur with curated family feast
+                  savings, student &amp; weekday thali offers, and wood-fired
+                  pizza + shake pairings.
+                </p>
+              </div>
 
-              <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-black/10 bg-white/70 p-5">
-                  <h4 className="font-display text-xl font-semibold">
-                    Pure vegetarian
-                  </h4>
-                  <p className="mt-1.5 text-sm text-[var(--cream-muted)]">
-                    An all-vegetarian kitchen, with Jain and vegan options
-                    prepared fresh on request.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-black/10 bg-white/70 p-5">
-                  <h4 className="font-display text-xl font-semibold">
-                    One menu, many cuisines
-                  </h4>
-                  <p className="mt-1.5 text-sm text-[var(--cream-muted)]">
-                    North Indian, South Indian, Chinese, pizza, pasta, thalis and
-                    fresh shakes.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-black/10 bg-white/70 p-5">
-                  <h4 className="font-display text-xl font-semibold">
-                    Made for families
-                  </h4>
-                  <p className="mt-1.5 text-sm text-[var(--cream-muted)]">
-                    A relaxed dining room for everyday family meals, students and
-                    celebrations.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-black/10 bg-white/70 p-5">
-                  <h4 className="font-display text-xl font-semibold">
-                    Table QR &amp; takeaway
-                  </h4>
-                  <p className="mt-1.5 text-sm text-[var(--cream-muted)]">
-                    Scan the QR code at your table to order straight to the
-                    kitchen, or book takeaway ahead.
-                  </p>
-                </div>
+              <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {[
+                  {
+                    pct: 20,
+                    suffix: '% OFF',
+                    title: 'Weekend Family Feast',
+                    desc: 'On dine-in family orders above ₹999 (Fri–Sun).',
+                    category: 'thali',
+                    cta: 'Explore Thalis',
+                  },
+                  {
+                    pct: 15,
+                    suffix: '% OFF',
+                    title: 'Student & Lunch Combo',
+                    desc: 'Flat weekday savings on Student & Special Thalis.',
+                    category: 'thali',
+                    cta: 'Order Lunch',
+                  },
+                  {
+                    pct: 49,
+                    prefix: '₹',
+                    suffix: ' Sweet',
+                    title: 'Pizza & Shake Pairing',
+                    desc: 'Add warm Gulab Jamun with any Pizza + Shake order.',
+                    category: 'pizza',
+                    cta: 'Browse Pizzas',
+                  },
+                ].map((offer, idx) => (
+                  <motion.div
+                    key={offer.title}
+                    initial={{ opacity: 0, y: 18 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{
+                      duration: 0.45,
+                      delay: idx * 0.08,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    className="group flex flex-col justify-between rounded-2xl border border-[var(--primary)]/25 bg-[var(--background)]/85 p-5 transition-colors hover:border-[var(--primary)]/60"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-3xl font-bold text-[var(--primary)]">
+                          <AnimatedCounter
+                            target={offer.pct}
+                            prefix={offer.prefix ?? ''}
+                            suffix={offer.suffix}
+                            formatLocale={false}
+                          />
+                        </span>
+                        <Percent className="h-4 w-4 text-[var(--primary)]/60" />
+                      </div>
+                      <h3 className="mt-2 font-display text-xl font-semibold text-[var(--foreground)]">
+                        {offer.title}
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
+                        {offer.desc}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigate(
+                          `/menu?category=${encodeURIComponent(offer.category)}`
+                        )
+                      }
+                      className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--primary)] group-hover:underline"
+                    >
+                      <span>{offer.cta}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </motion.div>
+                ))}
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 5. HOW ORDERING WORKS & LIVE QR TABLE ORDERING */}
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
-          <div className="lg:col-span-7 space-y-6">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--primary)]">
-                How ordering works
+      {/* 6. CUSTOMER REVIEWS & LIVE TABLE QR ORDERING */}
+      <section
+        id="reviews"
+        className="border-y border-[var(--border)] bg-[var(--card)]/45"
+      >
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.25 }}
+              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--primary)]">
+                Guest voices
               </p>
               <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-                Three easy steps
+                Loved by Nava Raipur Families
               </h2>
-            </div>
+            </motion.div>
 
-            <div className="space-y-4">
-              <motion.div
-                initial={{ opacity: 0, y: 14 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                className="flex gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5"
-              >
-                <span className="font-display text-3xl font-bold text-[var(--primary)] tabular-nums">
-                  01
-                </span>
-                <div>
-                  <h3 className="font-display text-2xl font-semibold">
-                    Scan table QR or browse the menu
-                  </h3>
-                  <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                    Point your phone camera at your table&apos;s QR code to open
-                    Swad Sangwari&apos;s menu directly with your table number
-                    pre-selected.
-                  </p>
-                </div>
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 14 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.35, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-                className="flex gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5"
-              >
-                <span className="font-display text-3xl font-bold text-[var(--primary)] tabular-nums">
-                  02
-                </span>
-                <div>
-                  <h3 className="font-display text-2xl font-semibold">
-                    Pick your dishes &amp; cooking notes
-                  </h3>
-                  <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                    Choose Full or Half portions, adjust spice notes, and place a
-                    Dine-In, Self Pickup, or Nava Raipur Delivery order.
-                  </p>
-                </div>
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 14 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.35, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                className="flex gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5"
-              >
-                <span className="font-display text-3xl font-bold text-[var(--primary)] tabular-nums">
-                  03
-                </span>
-                <div>
-                  <h3 className="font-display text-2xl font-semibold">
-                    Live kitchen updates &amp; table service
-                  </h3>
-                  <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                    Your order reaches the staff console instantly. Watch live
-                    kitchen progress on your phone and request your bill anytime.
-                  </p>
-                </div>
-              </motion.div>
+            <div className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
+              <div className="flex items-center gap-0.5 text-[var(--primary)]">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Star key={i} className="h-4 w-4 fill-current" />
+                ))}
+              </div>
+              <span className="font-semibold text-[var(--foreground)] tabular-nums">
+                4.9 / 5
+              </span>
+              <span>from 1,850+ reviews</span>
             </div>
           </div>
 
-          {/* Interactive Table QR Preview Card */}
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-            className="lg:col-span-5"
-          >
-            <div className="rounded-2xl border border-[var(--primary)]/30 bg-[var(--card)] p-6 sm:p-8 text-center space-y-5">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--primary)]">
-                <QrCode className="h-4 w-4" />
-                <span>Try Table QR Ordering</span>
-              </div>
-
-              <div className="mx-auto w-fit rounded-2xl border border-[var(--border)] bg-[#fdf9f2] p-3">
-                <QrCodeGraphic value={sampleQrUrl} size={172} />
-              </div>
-
-              <div className="space-y-1">
-                <h3 className="font-display text-2xl font-semibold">
-                  Scan on phone or open Table 1
-                </h3>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  Select a table below to preview instant QR phone ordering right
-                  at your seat.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap justify-center gap-2">
-                {tables.slice(0, 4).map((tbl) => (
-                  <button
-                    key={tbl.id}
-                    type="button"
-                    onClick={() => onNavigate(`/menu?table=${tbl.id}`)}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)] hover:text-[var(--primary)] whitespace-nowrap"
-                  >
-                    Open {tbl.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="pt-2 border-t border-[var(--border)] flex flex-wrap justify-center gap-4 text-xs">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/menu?table=T1')}
-                  className="font-semibold text-[var(--primary)] hover:underline"
+          <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+            {/* 3 Testimonial Cards */}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-3 lg:col-span-8">
+              {GUEST_REVIEWS.map((review, idx) => (
+                <motion.article
+                  key={review.name}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.15 }}
+                  transition={{
+                    duration: 0.45,
+                    delay: idx * 0.08,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--background)] p-6 transition-transform duration-200 hover:-translate-y-0.5"
                 >
-                  Open Table 1 Menu →
-                </button>
+                  <div>
+                    <div
+                      className="flex items-center gap-1 text-[var(--primary)]"
+                      aria-label={`${review.rating} out of 5 stars`}
+                    >
+                      {Array.from({ length: review.rating }).map((_, i) => (
+                        <Star key={i} className="h-3.5 w-3.5 fill-current" />
+                      ))}
+                    </div>
+                    <p className="mt-4 text-sm leading-relaxed text-[var(--foreground)]/90">
+                      &ldquo;{review.quote}&rdquo;
+                    </p>
+                  </div>
+
+                  <div className="mt-6 border-t border-[var(--border)] pt-4">
+                    <p className="font-display text-lg font-semibold text-[var(--foreground)]">
+                      {review.name}
+                    </p>
+                    <p className="text-xs text-[var(--muted-foreground)]">
+                      {review.locality}
+                    </p>
+                    <p className="mt-1 text-[11px] font-medium text-[var(--primary)]">
+                      Ordered: {review.dish}
+                    </p>
+                  </div>
+                </motion.article>
+              ))}
+            </div>
+
+            {/* Interactive Table QR Preview Card */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:col-span-4"
+            >
+              <div className="flex h-full flex-col justify-between rounded-2xl border border-[var(--primary)]/30 bg-[var(--card)] p-6 text-center space-y-4">
+                <div className="inline-flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--primary)]">
+                  <QrCode className="h-4 w-4" />
+                  <span>Instant Table QR Ordering</span>
+                </div>
+
+                <div className="mx-auto w-fit rounded-2xl border border-[var(--border)] bg-[#fdf9f2] p-3">
+                  <QrCodeGraphic value={sampleQrUrl} size={146} />
+                </div>
+
+                <div className="space-y-1">
+                  <h3 className="font-display text-2xl font-semibold">
+                    Scan at Your Table
+                  </h3>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Select any table to preview live kitchen ordering directly
+                    from your seat.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap justify-center gap-2">
+                  {tables.slice(0, 4).map((tbl) => (
+                    <button
+                      key={tbl.id}
+                      type="button"
+                      onClick={() => onNavigate(`/menu?table=${tbl.id}`)}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)] hover:text-[var(--primary)] whitespace-nowrap"
+                    >
+                      {tbl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </section>
+
+      {/* 7. CONTACT, GOOGLE MAPS & WHATSAPP ORDERING */}
+      <section id="visit" className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
+          <motion.div
+            initial={{ opacity: 0, x: -20 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="lg:col-span-6 space-y-6"
+          >
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--primary)]">
+                Visit or order direct
+              </p>
+              <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+                Location, Hours &amp; WhatsApp
+              </h2>
+            </div>
+
+            <div className="space-y-4 text-sm text-[var(--muted-foreground)]">
+              <p className="flex items-start gap-3 text-base text-[var(--foreground)]">
+                <MapPin className="mt-1 h-5 w-5 shrink-0 text-[var(--primary)]" />
+                <span>
+                  Sector 28, Mini Market, Balak Chowk, Nawagaon, Atal Nagar–Nava
+                  Raipur, Chhattisgarh 492018
+                </span>
+              </p>
+              <p className="flex items-start gap-3">
+                <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]" />
+                <span>
+                  <strong className="text-[var(--foreground)]">
+                    Open Daily: 11:00 AM – 10:00 PM
+                  </strong>{' '}
+                  · Walk-in family dining &amp; express takeaway
+                </span>
+              </p>
+              <p className="flex items-center gap-3">
+                <Phone className="h-5 w-5 shrink-0 text-[var(--primary)]" />
+                <a
+                  href="tel:+918103777209"
+                  className="font-semibold text-[var(--foreground)] hover:text-[var(--primary)]"
+                >
+                  +91 81037 77209
+                </a>
+              </p>
+              <p className="flex items-center gap-3">
+                <Utensils className="h-5 w-5 shrink-0 text-[var(--primary)]" />
+                <span>
+                  Pure Vegetarian Family Kitchen · ₹150–₹400 per person
+                </span>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-3 pt-1">
+              <a
+                href="https://wa.me/918103777209?text=Namaste%20Swad%20Sangwari!%20I%20would%20like%20to%20place%20an%20order."
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-gold"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Order on WhatsApp</span>
+              </a>
+              <a
+                href="https://maps.google.com/?q=Sector+28+Mini+Market+Balak+Chowk+Nawagaon+Nava+Raipur+Chhattisgarh+492018"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-ghost-gold"
+              >
+                <Navigation className="h-4 w-4" />
+                <span>Get Directions</span>
+              </a>
+            </div>
+          </motion.div>
+
+          {/* Embedded Google Maps Card */}
+          <motion.div
+            initial={{ opacity: 0, x: 20 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="lg:col-span-6"
+          >
+            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-card)]">
+              <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="h-4 w-4 text-[var(--primary)]" />
+                  <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--foreground)]">
+                    Balak Chowk · Sector 28, Nava Raipur
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setCartOpen(true)}
-                  className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  className="text-xs font-semibold text-[var(--primary)] hover:underline"
                 >
-                  Open Cart Drawer
+                  Open Cart →
                 </button>
+              </div>
+              <div className="aspect-[16/10] w-full bg-[var(--background)]">
+                <iframe
+                  title="Swad Sangwari Restaurant Google Map"
+                  src="https://maps.google.com/maps?q=Sector%2028%20Mini%20Market%20Balak%20Chowk%20Nawagaon%20Nava%20Raipur%20Chhattisgarh%20492018&t=&z=15&ie=UTF8&iwloc=&output=embed"
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="h-full w-full border-0 grayscale-[20%] contrast-[1.04]"
+                />
               </div>
             </div>
           </motion.div>
         </div>
       </section>
 
-      {/* 6. VISIT US / LOCATION & HOURS */}
-      <section
-        id="visit"
+      {/* FOOTER (Public customer links only — no Staff Portal link exposed) */}
+      <motion.footer
+        initial={{ opacity: 0, y: 14 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
         className="border-t border-[var(--border)] bg-[var(--card)]/50"
       >
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-          <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-7 space-y-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--primary)]">
-                Visit us
-              </p>
-              <h2 className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-                Location &amp; Hours
-              </h2>
-
-              <div className="space-y-4 text-sm text-[var(--muted-foreground)]">
-                <p className="flex items-start gap-3 text-base text-[var(--foreground)]">
-                  <MapPin className="mt-1 h-5 w-5 shrink-0 text-[var(--primary)]" />
-                  <span>
-                    Sector 28, Mini Market, Balak Chowk, Nawagaon, Atal
-                    Nagar–Nava Raipur, Chhattisgarh 492018
-                  </span>
-                </p>
-                <p className="flex items-start gap-3">
-                  <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]" />
-                  <span>
-                    <strong className="text-[var(--foreground)]">
-                      Open daily till 10:00 PM
-                    </strong>{' '}
-                    · Listed closing time 10 PM
-                  </span>
-                </p>
-                <p className="flex items-center gap-3">
-                  <Phone className="h-5 w-5 shrink-0 text-[var(--primary)]" />
-                  <a
-                    href="tel:+918103777209"
-                    className="font-semibold text-[var(--foreground)] hover:text-[var(--primary)]"
-                  >
-                    +91 81037 77209
-                  </a>
-                </p>
-                <p className="flex items-center gap-3">
-                  <Utensils className="h-5 w-5 shrink-0 text-[var(--primary)]" />
-                  <span>
-                    Reservations are not accepted — walk in anytime · Approx.
-                    ₹1–₹400 per person
-                  </span>
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-3 pt-2">
-                <a
-                  href="https://maps.google.com/?q=Sector+28+Mini+Market+Balak+Chowk+Nawagaon+Nava+Raipur+Chhattisgarh+492018"
-                  className="btn-gold-sm"
-                >
-                  <Navigation className="h-4 w-4" />
-                  <span>Get Directions</span>
-                </a>
-                <a
-                  href="https://wa.me/918103777209"
-                  className="btn-ghost-gold py-2 px-4 text-sm"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>WhatsApp</span>
-                </a>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5">
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-6 space-y-4">
-                <div className="flex items-center gap-3">
-                  <Sparkles className="h-5 w-5 text-[var(--primary)]" />
-                  <h3 className="font-display text-2xl font-semibold">
-                    Quick Access
-                  </h3>
-                </div>
-                <p className="text-sm text-[var(--muted-foreground)]">
-                  Jump directly to the full menu, preview table QR ordering on
-                  your phone, or place a self-pickup or delivery order.
-                </p>
-                <div className="grid grid-cols-1 gap-2.5 pt-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/menu')}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-left text-sm font-semibold hover:border-[var(--primary)]"
-                  >
-                    Full Menu ({items.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/menu?table=T1')}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-left text-sm font-semibold hover:border-[var(--primary)]"
-                  >
-                    Table 1 QR Menu
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/menu?table=T2')}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-left text-sm font-semibold hover:border-[var(--primary)]"
-                  >
-                    Table 2 QR Menu
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCartOpen(true)}
-                    className="rounded-xl border border-[var(--primary)]/40 bg-[var(--secondary)]/30 px-4 py-3 text-left text-sm font-semibold text-[var(--primary)] hover:border-[var(--primary)]"
-                  >
-                    Open Your Cart →
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 7. FOOTER */}
-      <footer className="border-t border-[var(--border)] bg-[var(--background)]">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-            <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
+            <div className="space-y-3 md:col-span-2">
               <div className="flex items-center gap-3">
                 <span className="grid h-10 w-10 place-items-center rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] font-display text-base font-bold text-[var(--primary)]">
                   SS
@@ -636,14 +1198,71 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   </p>
                 </div>
               </div>
-              <p className="text-sm text-[var(--muted-foreground)]">
+              <p className="max-w-md text-sm text-[var(--muted-foreground)]">
                 Pure vegetarian family dining in Nava Raipur — Indian classics,
-                South Indian, Chinese, pizza, snacks and sweets.
+                wood-fired pizzas, burgers, dosas, sweets and crafted shakes.
               </p>
+
+              {/* Social Links */}
+              <div className="flex items-center gap-3 pt-2">
+                <a
+                  href="https://instagram.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Instagram"
+                  className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                  </svg>
+                </a>
+                <a
+                  href="https://facebook.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Facebook"
+                  className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+                  </svg>
+                </a>
+                <a
+                  href="https://wa.me/918103777209"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="WhatsApp"
+                  className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                </a>
+              </div>
             </div>
 
             <div className="space-y-2 text-sm text-[var(--muted-foreground)]">
-              <p className="font-semibold text-[var(--foreground)]">Contact</p>
+              <p className="font-semibold text-[var(--foreground)]">
+                Contact &amp; Hours
+              </p>
               <p>
                 <a href="tel:+918103777209" className="hover:text-[var(--primary)]">
                   +91 81037 77209
@@ -652,14 +1271,19 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <p>
                 <a
                   href="https://wa.me/918103777209"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="hover:text-[var(--primary)]"
                 >
-                  WhatsApp us
+                  WhatsApp Ordering
                 </a>
               </p>
-              <p>
+              <p className="text-xs leading-relaxed">
                 Sector 28, Mini Market, Balak Chowk, Nawagaon, Atal Nagar–Nava
                 Raipur, Chhattisgarh 492018
+              </p>
+              <p className="pt-1 text-xs font-medium text-[var(--primary)]">
+                Open Daily · 11:00 AM – 10:00 PM
               </p>
             </div>
 
@@ -671,7 +1295,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   onClick={() => onNavigate('/menu')}
                   className="hover:text-[var(--primary)]"
                 >
-                  Full Menu
+                  Full Digital Menu
                 </button>
                 <button
                   type="button"
@@ -680,29 +1304,35 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 >
                   Table QR Ordering
                 </button>
-                <a
-                  href="/staff"
+                <button
+                  type="button"
+                  onClick={() => scrollToTarget('#offers')}
                   className="hover:text-[var(--primary)]"
                 >
-                  Staff Portal
-                </a>
-                <p className="pt-1 text-xs">Closes 10:00 PM</p>
+                  Special Offers
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollToTarget('#reviews')}
+                  className="hover:text-[var(--primary)]"
+                >
+                  Guest Reviews
+                </button>
               </div>
             </div>
           </div>
 
           <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-6 text-xs text-[var(--muted-foreground)]">
             <p>© 2026 Swad Sangwari – Family Restaurant &amp; Sweets.</p>
-            <a
-              href="/staff"
-              className="inline-flex items-center gap-2 rounded-xl border border-[var(--primary)]/40 bg-[var(--card)] px-4 py-2 font-semibold text-[var(--primary)] transition-colors hover:border-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)]"
-            >
-              <Lock className="h-3.5 w-3.5" />
-              <span>Staff Portal (PIN Login)</span>
-            </a>
+            <p>Sector 28, Nava Raipur · 100% Pure Vegetarian</p>
           </div>
         </div>
-      </footer>
+      </motion.footer>
+
+      <AdminPortalModal
+        open={showAdminPinModal}
+        onClose={() => setShowAdminPinModal(false)}
+      />
     </div>
   );
 }

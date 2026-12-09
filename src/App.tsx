@@ -2,6 +2,8 @@ import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { Navbar } from './components/Navbar.tsx';
+import { ScrollProgressBar } from './components/ScrollProgressBar.tsx';
+import { scrollToTarget, SmoothScroll } from './components/SmoothScroll.tsx';
 import { WelcomeSplash } from './components/WelcomeSplash.tsx';
 import { RestaurantProvider, useRestaurant } from './context/RestaurantContext.tsx';
 import { HomePage } from './pages/HomePage.tsx';
@@ -35,7 +37,7 @@ function getLocationState() {
 }
 
 function AppShell() {
-  const { setActiveTableId } = useRestaurant();
+  const { setActiveTableId, isCartOpen } = useRestaurant();
   const [loc, setLoc] = useState(getLocationState);
   const [showWelcome, setShowWelcome] = useState(true);
 
@@ -61,7 +63,7 @@ function AppShell() {
     window.history.pushState({}, '', withBase(path));
     const next = getLocationState();
     setLoc(next);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    scrollToTarget(0);
   }, []);
 
   useEffect(() => {
@@ -88,12 +90,14 @@ function AppShell() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <SmoothScroll paused={showWelcome || isCartOpen} routeKey={routeKey} />
       <WelcomeSplash
         visible={showWelcome}
         tableId={resolvedTableParam}
         onDismiss={() => setShowWelcome(false)}
       />
 
+      <ScrollProgressBar />
       <Navbar currentPath={loc.pathname} onNavigate={navigate} />
 
       <AnimatePresence mode="wait">

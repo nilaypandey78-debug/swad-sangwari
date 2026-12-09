@@ -1,9 +1,11 @@
+import { motion } from 'motion/react';
 import { useState } from 'react';
-import { POPULAR_DISH_IMAGES } from '../lib/dishImages.ts';
+import { getDishPhoto } from '../lib/dishImages.ts';
 
 interface DishMediaProps {
   dishId: string;
   dishName: string;
+  categoryId?: string;
   className?: string;
 }
 
@@ -73,9 +75,14 @@ function CulinaryArtwork({ dishId, dishName }: { dishId: string; dishName: strin
   );
 }
 
-export function DishMedia({ dishId, dishName, className = '' }: DishMediaProps) {
+export function DishMedia({
+  dishId,
+  dishName,
+  categoryId,
+  className = '',
+}: DishMediaProps) {
   const [errored, setErrored] = useState(false);
-  const src = POPULAR_DISH_IMAGES[dishId];
+  const src = getDishPhoto(dishId, categoryId);
 
   if (!src || errored) {
     return (
@@ -87,12 +94,20 @@ export function DishMedia({ dishId, dishName, className = '' }: DishMediaProps) 
 
   return (
     <div className={`relative overflow-hidden bg-[var(--muted)] ${className}`}>
-      <img
+      <motion.img
         src={src}
         alt={dishName}
         referrerPolicy="no-referrer"
         onError={() => setErrored(true)}
-        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        initial={{ opacity: 0.72, scale: 1.07 }}
+        whileInView={{ opacity: 1, scale: 1 }}
+        viewport={{ once: true, amount: 0.15 }}
+        transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
+        className="h-full w-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-110"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent"
       />
     </div>
   );

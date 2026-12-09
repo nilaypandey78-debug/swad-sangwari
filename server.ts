@@ -112,12 +112,32 @@ function loadState(): RestaurantState {
         Array.isArray(parsed.tables) &&
         Array.isArray(parsed.orders)
       ) {
-        return {
+        let changed = false;
+        for (const cat of INITIAL_CATEGORIES) {
+          if (!parsed.categories.some((c) => c.id === cat.id)) {
+            parsed.categories.push(cat);
+            changed = true;
+          }
+        }
+        for (const item of INITIAL_ITEMS) {
+          if (
+            item.categoryId === 'desserts-and-sweets' &&
+            !parsed.items.some((i) => i.id === item.id)
+          ) {
+            parsed.items.push(item);
+            changed = true;
+          }
+        }
+        const loaded: RestaurantState = {
           categories: parsed.categories,
           items: parsed.items,
           tables: parsed.tables,
           orders: parsed.orders,
         };
+        if (changed) {
+          saveState(loaded);
+        }
+        return loaded;
       }
     }
   } catch (err) {

@@ -86,13 +86,15 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
         <motion.button
           key="add-btn"
           type="button"
-          whileTap={{ scale: 0.95 }}
+          whileHover={{ scale: 1.03 }}
+          whileTap={{ scale: 0.94 }}
+          transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
           onClick={() => addToCart(item, selectedPortion)}
           className={compact ? 'btn-gold-sm' : 'btn-gold-sm'}
           aria-label={`Add ${item.name} to cart`}
         >
           <Plus className="h-4 w-4" />
-          <span>Add</span>
+          <span>{compact ? 'Add' : 'Add to Cart'}</span>
         </motion.button>
       )}
     </div>

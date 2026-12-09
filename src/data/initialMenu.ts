@@ -99,6 +99,10 @@ export const INITIAL_CATEGORIES: MenuCategory[] = [
   {
     "id": "soups",
     "name": "Soups"
+  },
+  {
+    "id": "desserts-and-sweets",
+    "name": "Desserts & Sweets"
   }
 ];
 
@@ -3935,6 +3939,52 @@ export const INITIAL_ITEMS: MenuItem[] = [
     "prices": [
       20
     ],
+    "available": true
+  },
+  {
+    "id": "desserts-and-sweets-gulab-jamun-2-pcs",
+    "name": "Gulab Jamun (2 pcs)",
+    "categoryId": "desserts-and-sweets",
+    "categoryName": "Desserts & Sweets",
+    "prices": [
+      60
+    ],
+    "description": "Warm melt-in-mouth khoya dumplings soaked in fragrant cardamom-rose sugar syrup, garnished with pistachio.",
+    "available": true,
+    "popular": true
+  },
+  {
+    "id": "desserts-and-sweets-kesar-rasmalai-2-pcs",
+    "name": "Kesar Rasmalai (2 pcs)",
+    "categoryId": "desserts-and-sweets",
+    "categoryName": "Desserts & Sweets",
+    "prices": [
+      90
+    ],
+    "description": "Delicate cottage cheese medallions steeped in chilled saffron milk with almond and rose petals.",
+    "available": true,
+    "popular": true
+  },
+  {
+    "id": "desserts-and-sweets-moong-dal-halwa",
+    "name": "Warm Moong Dal Halwa",
+    "categoryId": "desserts-and-sweets",
+    "categoryName": "Desserts & Sweets",
+    "prices": [
+      110
+    ],
+    "description": "Slow-roasted lentil pudding in pure desi ghee finished with cashews and green cardamom.",
+    "available": true
+  },
+  {
+    "id": "desserts-and-sweets-malai-kulfi",
+    "name": "Saffron Malai Kulfi",
+    "categoryId": "desserts-and-sweets",
+    "categoryName": "Desserts & Sweets",
+    "prices": [
+      70
+    ],
+    "description": "Traditional slow-simmered thickened milk kulfi infused with saffron strands and pistachios.",
     "available": true
   }
 ];

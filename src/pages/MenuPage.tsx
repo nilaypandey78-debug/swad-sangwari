@@ -1,7 +1,6 @@
 import {
   CheckCircle2,
   Clock,
-  Lock,
   QrCode,
   Receipt,
   Search,
@@ -369,7 +368,13 @@ export function MenuPage({
           <div className="mt-8 space-y-12">
             {filteredCategories.map(({ category, items: catItems }) => (
               <section key={category.id} aria-labelledby={`cat-${category.id}`}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3">
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
+                  transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                  className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-3"
+                >
                   <div>
                     <h2
                       id={`cat-${category.id}`}
@@ -386,12 +391,20 @@ export function MenuPage({
                   <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
                     {catItems.length} items
                   </span>
-                </div>
+                </motion.div>
 
                 <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {catItems.map((item) => (
-                    <div
+                  {catItems.map((item, idx) => (
+                    <motion.div
                       key={item.id}
+                      initial={{ opacity: 0, y: 14 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, amount: 0.08 }}
+                      transition={{
+                        duration: 0.28,
+                        delay: (idx % 2) * 0.04,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
                       className={`flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5 transition-colors ${
                         !item.available ? 'opacity-60' : 'hover:border-[var(--primary)]/40'
                       }`}
@@ -423,7 +436,7 @@ export function MenuPage({
                       </div>
 
                       <DishAddControl item={item} compact />
-                    </div>
+                    </motion.div>
                   ))}
                 </div>
               </section>
@@ -433,13 +446,7 @@ export function MenuPage({
 
         <footer className="mt-14 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-6 text-xs text-[var(--muted-foreground)]">
           <p>© 2026 Swad Sangwari · Open daily till 10:00 PM</p>
-          <a
-            href="/staff"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
-          >
-            <Lock className="h-3.5 w-3.5 text-[var(--primary)]" />
-            <span>Staff Portal</span>
-          </a>
+          <p>Pure Vegetarian Family Restaurant · Nava Raipur</p>
         </footer>
       </div>
 
