@@ -107,14 +107,14 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
             Menu
           </a>
           <a
-            href="/#about"
+            href="/#games"
             onClick={(e) => {
               e.preventDefault();
-              handleLink('/#about');
+              handleLink('/#games');
             }}
             className="nav-link"
           >
-            About
+            Games
           </a>
           <a
             href="/#offers"
@@ -217,6 +217,16 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
                 className="py-1.5 text-sm font-medium text-[var(--foreground)]"
               >
                 About
+              </a>
+              <a
+                href="/#games"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleLink('/#games');
+                }}
+                className="py-1.5 text-sm font-medium text-[var(--foreground)]"
+              >
+                Table Games
               </a>
               <a
                 href="/#offers"

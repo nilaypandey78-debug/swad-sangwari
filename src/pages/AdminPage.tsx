@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Gamepad2,
   LayoutGrid,
   Lock,
   MapPin,
@@ -23,6 +24,7 @@ import {
   ShieldCheck,
   Star,
   Trash2,
+  Trophy,
   UserCheck,
   UtensilsCrossed,
   X,
@@ -42,7 +44,7 @@ import type {
   TableStatus,
 } from '../types.ts';
 
-type AdminTab = 'orders' | 'waiter' | 'tables' | 'menu' | 'guard';
+type AdminTab = 'orders' | 'waiter' | 'tables' | 'menu' | 'guard' | 'community';
 
 interface AdminPageProps {
   onNavigate: (path: string) => void;
@@ -152,6 +154,10 @@ export function AdminPage({
     updateMenuItem,
     deleteMenuItem,
     latestBlockedAttempt,
+    reviews,
+    leaderboard,
+    deleteReview,
+    resetLeaderboard,
   } = useRestaurant();
 
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
@@ -622,6 +628,24 @@ export function AdminPage({
                     </span>
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('community')}
+                  className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    activeTab === 'community'
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
+                      : 'text-[var(--muted-foreground)] hover:bg-[var(--background)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Gamepad2 className="h-4 w-4" />
+                    <span>Reviews &amp; Games</span>
+                  </span>
+                  <span className="text-xs opacity-80 tabular-nums">
+                    {reviews.length}
+                  </span>
+                </button>
               </nav>
             </div>
 
@@ -680,6 +704,8 @@ export function AdminPage({
                     ? 'Tables & QR Codes'
                     : activeTab === 'guard'
                     ? 'Hotel Guard & Anti-Prank'
+                    : activeTab === 'community'
+                    ? 'Reviews & Games'
                     : 'Menu Manager'}
                 </span>
               </p>
@@ -692,6 +718,8 @@ export function AdminPage({
                   ? 'Real-Time Table Floor & QR Studio'
                   : activeTab === 'guard'
                   ? 'In-Hotel Guard & Anti-Prank Shield'
+                  : activeTab === 'community'
+                  ? 'Guest Reviews & Table Leaderboard'
                   : 'Menu Items & Availability'}
               </h1>
             </div>
@@ -1579,6 +1607,128 @@ export function AdminPage({
                     ))}
                   </div>
                 )}
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'community' && (
+            <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Guest Reviews Moderation */}
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4 lg:col-span-7">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-2xl font-semibold">
+                      Guest Reviews ({reviews.length})
+                    </h2>
+                    <p className="text-xs text-[var(--muted-foreground)]">
+                      Live testimonials submitted on the customer website.
+                    </p>
+                  </div>
+                </div>
+
+                {reviews.length === 0 ? (
+                  <p className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-6 text-center text-xs text-[var(--muted-foreground)]">
+                    No guest reviews yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {reviews.map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="flex items-start justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-sm text-[var(--foreground)]">
+                              {rev.name}
+                            </span>
+                            <span className="text-xs text-[var(--muted-foreground)]">
+                              · {rev.locality}
+                            </span>
+                            <span className="text-xs font-semibold text-[var(--primary)]">
+                              · {rev.rating} ★
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--primary)]">
+                            Dish: {rev.dish}
+                          </p>
+                          <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+                            &ldquo;{rev.quote}&rdquo;
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void deleteReview(rev.id)}
+                          aria-label={`Delete review by ${rev.name}`}
+                          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border)] text-[var(--muted-foreground)] hover:border-rose-500/50 hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Table Games Leaderboard Overview + Reset */}
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4 lg:col-span-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="h-5 w-5 text-[var(--primary)]" />
+                    <h2 className="font-display text-2xl font-semibold">
+                      Table Leaderboard
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void resetLeaderboard()}
+                    className="rounded-lg border border-rose-500/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/15"
+                  >
+                    Reset All Scores
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {(
+                    [
+                      ['catcher', 'Thali Catcher'],
+                      ['memory_easy', 'Spice Match (4×3)'],
+                      ['memory_classic', 'Spice Match (4×4)'],
+                      ['tictactoe', 'Table X-O'],
+                    ] as const
+                  ).map(([key, title]) => (
+                    <div
+                      key={key}
+                      className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5"
+                    >
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--primary)]">
+                        {title}
+                      </p>
+                      {leaderboard[key].length === 0 ? (
+                        <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                          No entries yet.
+                        </p>
+                      ) : (
+                        <ol className="mt-2 space-y-1.5 text-xs">
+                          {leaderboard[key].slice(0, 5).map((entry, idx) => (
+                            <li
+                              key={entry.id}
+                              className="flex items-center justify-between gap-2"
+                            >
+                              <span className="truncate text-[var(--foreground)]">
+                                {idx + 1}. {entry.playerName}
+                                {entry.tableLabel ? ` (${entry.tableLabel})` : ''}
+                              </span>
+                              <span className="font-semibold text-[var(--primary)] tabular-nums shrink-0">
+                                {entry.metricLabel}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             </section>
           )}

@@ -100,12 +100,50 @@ export interface StaffHotelGuardState extends HotelPublicPolicy {
   blockedAttempts: BlockedOrderAttempt[];
 }
 
+export type GameId = 'catcher' | 'memory_easy' | 'memory_classic' | 'tictactoe';
+
+export interface GameScoreEntry {
+  id: string;
+  gameId: GameId;
+  playerName: string;
+  tableLabel?: string;
+  score: number;
+  metricLabel: string;
+  createdAt: string;
+}
+
+export interface GamesLeaderboardState {
+  catcher: GameScoreEntry[];
+  memory_easy: GameScoreEntry[];
+  memory_classic: GameScoreEntry[];
+  tictactoe: GameScoreEntry[];
+}
+
+export interface GuestReview {
+  id: string;
+  name: string;
+  locality: string;
+  rating: number;
+  dish: string;
+  quote: string;
+  createdAt: string;
+}
+
+export interface RestaurantStats {
+  ordersServed: number;
+  totalReviews: number;
+  averageRating: number;
+}
+
 export interface RestaurantState {
   categories: MenuCategory[];
   items: MenuItem[];
   tables: TableInfo[];
   orders: Order[];
   hotelPolicy?: HotelPublicPolicy;
+  leaderboard?: GamesLeaderboardState;
+  reviews?: GuestReview[];
+  stats?: RestaurantStats;
 }
 
 export interface CartEntry {
@@ -127,4 +165,7 @@ export type WsServerMessage =
   | { type: 'item:updated'; payload: MenuItem }
   | { type: 'item:deleted'; payload: { id: string } }
   | { type: 'hotel:policy'; payload: HotelPublicPolicy }
-  | { type: 'hotel:blocked'; payload: BlockedOrderAttempt };
+  | { type: 'hotel:blocked'; payload: BlockedOrderAttempt }
+  | { type: 'games:leaderboard'; payload: GamesLeaderboardState }
+  | { type: 'review:created'; payload: { review: GuestReview; stats: RestaurantStats } }
+  | { type: 'review:deleted'; payload: { id: string; stats: RestaurantStats } };

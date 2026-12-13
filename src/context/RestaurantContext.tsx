@@ -15,6 +15,9 @@ import {
 import type {
   BlockedOrderAttempt,
   CartEntry,
+  GameId,
+  GamesLeaderboardState,
+  GuestReview,
   HotelPublicPolicy,
   MenuCategory,
   MenuItem,
@@ -23,6 +26,7 @@ import type {
   OrderStatus,
   OrderType,
   RestaurantState,
+  RestaurantStats,
   TableInfo,
   TableStatus,
   WsServerMessage,
@@ -107,6 +111,24 @@ interface RestaurantContextValue {
   }) => Promise<MenuItem>;
   updateMenuItem: (id: string, patch: Partial<MenuItem>) => Promise<MenuItem>;
   deleteMenuItem: (id: string) => Promise<void>;
+  leaderboard: GamesLeaderboardState;
+  reviews: GuestReview[];
+  stats: RestaurantStats;
+  submitGameScore: (input: {
+    gameId: GameId;
+    playerName: string;
+    tableLabel?: string;
+    score: number;
+  }) => Promise<{ ok: boolean; rank: number | null; synced: boolean }>;
+  submitReview: (input: {
+    name: string;
+    locality: string;
+    rating: number;
+    dish: string;
+    quote: string;
+  }) => Promise<GuestReview>;
+  deleteReview: (id: string) => Promise<void>;
+  resetLeaderboard: () => Promise<void>;
 }
 
 const RestaurantContext = createContext<RestaurantContextValue | null>(null);
@@ -127,6 +149,101 @@ const SEEDED_TABLES: TableInfo[] = INITIAL_TABLES.map((t) => ({
   updatedAt: new Date().toISOString(),
 }));
 
+const DEFAULT_LEADERBOARD: GamesLeaderboardState = {
+  catcher: [
+    {
+      id: 'fallback_cat_1',
+      gameId: 'catcher',
+      playerName: 'Aarav S.',
+      tableLabel: 'Table 4',
+      score: 420,
+      metricLabel: '420 pts',
+      createdAt: '2026-12-09T12:00:00.000Z',
+    },
+    {
+      id: 'fallback_cat_2',
+      gameId: 'catcher',
+      playerName: 'Priya Verma',
+      tableLabel: 'Table 2',
+      score: 315,
+      metricLabel: '315 pts',
+      createdAt: '2026-12-09T12:00:00.000Z',
+    },
+  ],
+  memory_easy: [
+    {
+      id: 'fallback_mem_e_1',
+      gameId: 'memory_easy',
+      playerName: 'Ananya D.',
+      tableLabel: 'Table 1',
+      score: 7,
+      metricLabel: '7 moves',
+      createdAt: '2026-12-09T12:00:00.000Z',
+    },
+  ],
+  memory_classic: [
+    {
+      id: 'fallback_mem_c_1',
+      gameId: 'memory_classic',
+      playerName: 'Meenakshi V.',
+      tableLabel: 'Table 3',
+      score: 11,
+      metricLabel: '11 moves',
+      createdAt: '2026-12-09T12:00:00.000Z',
+    },
+  ],
+  tictactoe: [
+    {
+      id: 'fallback_ttt_1',
+      gameId: 'tictactoe',
+      playerName: 'Vikram K.',
+      tableLabel: 'Table 6',
+      score: 4,
+      metricLabel: '4 wins',
+      createdAt: '2026-12-09T12:00:00.000Z',
+    },
+  ],
+};
+
+const DEFAULT_REVIEWS: GuestReview[] = [
+  {
+    id: 'rev_seed_1',
+    name: 'Ananya Deshmukh',
+    locality: 'Sector 27, Nava Raipur',
+    rating: 5,
+    dish: 'Paneer Butter Masala & Garlic Naan',
+    quote:
+      'Every family dinner feels unhurried and warm here. The paneer gravy is rich without being heavy, and ordering right from the table QR saved us so much waiting time.',
+    createdAt: '2026-12-09T12:00:00.000Z',
+  },
+  {
+    id: 'rev_seed_2',
+    name: 'Raghavendra Patel',
+    locality: 'Atal Nagar, Raipur',
+    rating: 5,
+    dish: 'Veg Special Thali & Kesar Rasmalai',
+    quote:
+      'Cleanest pure-vegetarian kitchen in Nawagaon. Whether our parents want a classic thali or the kids ask for wood-fired pizza and cold coffee, everyone leaves smiling.',
+    createdAt: '2026-12-09T12:00:00.000Z',
+  },
+  {
+    id: 'rev_seed_3',
+    name: 'Meenakshi & Vivek Verma',
+    locality: 'Sector 29, Nava Raipur',
+    rating: 5,
+    dish: 'Masala Dosa & Paneer Tikka',
+    quote:
+      'Crispy dosas, smoky tandoori tikka, and saffron rasmalai that tastes homemade. Swad Sangwari has become our Sunday evening ritual.',
+    createdAt: '2026-12-09T12:00:00.000Z',
+  },
+];
+
+const DEFAULT_STATS: RestaurantStats = {
+  ordersServed: 12400,
+  totalReviews: 1850,
+  averageRating: 4.9,
+};
+
 export function RestaurantProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -134,6 +251,9 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   const [items, setItems] = useState<MenuItem[]>(INITIAL_ITEMS);
   const [tables, setTables] = useState<TableInfo[]>(SEEDED_TABLES);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [leaderboard, setLeaderboard] = useState<GamesLeaderboardState>(DEFAULT_LEADERBOARD);
+  const [reviews, setReviews] = useState<GuestReview[]>(DEFAULT_REVIEWS);
+  const [stats, setStats] = useState<RestaurantStats>(DEFAULT_STATS);
   const [isCartOpen, setCartOpen] = useState(false);
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
   const [hotelPolicy, setHotelPolicy] = useState<HotelPublicPolicy>(DEFAULT_HOTEL_POLICY);
@@ -210,6 +330,15 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     }
     if (state.hotelPolicy) {
       setHotelPolicy(state.hotelPolicy);
+    }
+    if (state.leaderboard) {
+      setLeaderboard(state.leaderboard);
+    }
+    if (Array.isArray(state.reviews) && state.reviews.length > 0) {
+      setReviews(state.reviews);
+    }
+    if (state.stats) {
+      setStats(state.stats);
     }
     setLoading(false);
   }, []);
@@ -382,6 +511,24 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         }
         case 'hotel:blocked': {
           setLatestBlockedAttempt(msg.payload);
+          break;
+        }
+        case 'games:leaderboard': {
+          setLeaderboard(msg.payload);
+          break;
+        }
+        case 'review:created': {
+          const { review, stats: nextStats } = msg.payload;
+          setReviews((prev) =>
+            prev.some((r) => r.id === review.id) ? prev : [review, ...prev]
+          );
+          setStats(nextStats);
+          break;
+        }
+        case 'review:deleted': {
+          const { id, stats: nextStats } = msg.payload;
+          setReviews((prev) => prev.filter((r) => r.id !== id));
+          setStats(nextStats);
           break;
         }
       }
@@ -756,6 +903,98 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     setItems((prev) => prev.filter((i) => i.id !== id));
   }, []);
 
+  const submitGameScore = useCallback(
+    async (input: {
+      gameId: GameId;
+      playerName: string;
+      tableLabel?: string;
+      score: number;
+    }) => {
+      try {
+        const res = await fetch('/api/games/score', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) {
+          return { ok: false, rank: null, synced: false };
+        }
+        const json = (await res.json()) as {
+          ok: boolean;
+          rank: number | null;
+          leaderboard?: GamesLeaderboardState;
+        };
+        if (json.leaderboard) {
+          setLeaderboard(json.leaderboard);
+        }
+        return {
+          ok: Boolean(json.ok),
+          rank: json.rank ?? null,
+          synced: true,
+        };
+      } catch {
+        return { ok: false, rank: null, synced: false };
+      }
+    },
+    []
+  );
+
+  const submitReview = useCallback(
+    async (input: {
+      name: string;
+      locality: string;
+      rating: number;
+      dish: string;
+      quote: string;
+    }) => {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        review?: GuestReview;
+        stats?: RestaurantStats;
+        error?: string;
+      };
+      if (!res.ok || !json.review) {
+        throw new Error(json.error || 'Could not submit review right now.');
+      }
+      setReviews((prev) =>
+        prev.some((r) => r.id === json.review!.id) ? prev : [json.review!, ...prev]
+      );
+      if (json.stats) setStats(json.stats);
+      return json.review;
+    },
+    []
+  );
+
+  const deleteReview = useCallback(async (id: string) => {
+    const res = await fetch(`/api/reviews/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getStaffHeaders(),
+    });
+    const json = (await res.json()) as { stats?: RestaurantStats; error?: string };
+    if (!res.ok) throw new Error(json.error || 'Failed to delete review');
+    setReviews((prev) => prev.filter((r) => r.id !== id));
+    if (json.stats) setStats(json.stats);
+  }, []);
+
+  const resetLeaderboard = useCallback(async () => {
+    const res = await fetch('/api/games/leaderboard', {
+      method: 'DELETE',
+      headers: getStaffHeaders(),
+    });
+    const json = (await res.json()) as {
+      leaderboard?: GamesLeaderboardState;
+      error?: string;
+    };
+    if (!res.ok) throw new Error(json.error || 'Failed to reset leaderboard');
+    if (json.leaderboard) setLeaderboard(json.leaderboard);
+  }, []);
+
   const value: RestaurantContextValue = {
     loading,
     connected,
@@ -794,6 +1033,13 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     createMenuItem,
     updateMenuItem,
     deleteMenuItem,
+    leaderboard,
+    reviews,
+    stats,
+    submitGameScore,
+    submitReview,
+    deleteReview,
+    resetLeaderboard,
   };
 
   return (

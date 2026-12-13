@@ -1,0 +1,82 @@
+{
+  "catcher": [
+    {
+      "id": "seed_cat_1",
+      "gameId": "catcher",
+      "playerName": "Aarav S.",
+      "tableLabel": "Table 4",
+      "score": 420,
+      "metricLabel": "420 pts",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    },
+    {
+      "id": "seed_cat_2",
+      "gameId": "catcher",
+      "playerName": "Priya Verma",
+      "tableLabel": "Table 2",
+      "score": 315,
+      "metricLabel": "315 pts",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    },
+    {
+      "id": "seed_cat_3",
+      "gameId": "catcher",
+      "playerName": "Kabir M.",
+      "tableLabel": "Table 7",
+      "score": 240,
+      "metricLabel": "240 pts",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    }
+  ],
+  "memory_easy": [
+    {
+      "id": "seed_mem_e_1",
+      "gameId": "memory_easy",
+      "playerName": "Ananya D.",
+      "tableLabel": "Table 1",
+      "score": 7,
+      "metricLabel": "7 moves",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    },
+    {
+      "id": "seed_mem_e_2",
+      "gameId": "memory_easy",
+      "playerName": "Rohan Patel",
+      "tableLabel": "Table 5",
+      "score": 9,
+      "metricLabel": "9 moves",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    }
+  ],
+  "memory_classic": [
+    {
+      "id": "seed_mem_c_1",
+      "gameId": "memory_classic",
+      "playerName": "Meenakshi V.",
+      "tableLabel": "Table 3",
+      "score": 11,
+      "metricLabel": "11 moves",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    }
+  ],
+  "tictactoe": [
+    {
+      "id": "seed_ttt_1",
+      "gameId": "tictactoe",
+      "playerName": "Vikram K.",
+      "tableLabel": "Table 6",
+      "score": 4,
+      "metricLabel": "4 wins",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    },
+    {
+      "id": "seed_ttt_2",
+      "gameId": "tictactoe",
+      "playerName": "Neha S.",
+      "tableLabel": "Table 2",
+      "score": 2,
+      "metricLabel": "2 wins",
+      "createdAt": "2026-12-12T16:53:32.029Z"
+    }
+  ]
+}

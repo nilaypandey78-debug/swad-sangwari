@@ -1,0 +1,29 @@
+[
+  {
+    "id": "rev_seed_1",
+    "name": "Ananya Deshmukh",
+    "locality": "Sector 27, Nava Raipur",
+    "rating": 5,
+    "dish": "Paneer Butter Masala & Garlic Naan",
+    "quote": "Every family dinner feels unhurried and warm here. The paneer gravy is rich without being heavy, and ordering right from the table QR saved us so much waiting time.",
+    "createdAt": "2026-12-12T16:53:32.029Z"
+  },
+  {
+    "id": "rev_seed_2",
+    "name": "Raghavendra Patel",
+    "locality": "Atal Nagar, Raipur",
+    "rating": 5,
+    "dish": "Veg Special Thali & Kesar Rasmalai",
+    "quote": "Cleanest pure-vegetarian kitchen in Nawagaon. Whether our parents want a classic thali or the kids ask for wood-fired pizza and cold coffee, everyone leaves smiling.",
+    "createdAt": "2026-12-12T16:53:32.029Z"
+  },
+  {
+    "id": "rev_seed_3",
+    "name": "Meenakshi & Vivek Verma",
+    "locality": "Sector 29, Nava Raipur",
+    "rating": 5,
+    "dish": "Masala Dosa & Paneer Tikka",
+    "quote": "Crispy dosas, smoky tandoori tikka, and saffron rasmalai that tastes homemade. Swad Sangwari has become our Sunday evening ritual.",
+    "createdAt": "2026-12-12T16:53:32.029Z"
+  }
+]

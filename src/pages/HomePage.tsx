@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Clock,
   Flame,
+  Gamepad2,
   MapPin,
   MessageCircle,
   Navigation,
@@ -21,6 +22,7 @@ import { AdminPortalModal } from '../components/AdminPortalModal.tsx';
 import { AnimatedCounter } from '../components/AnimatedCounter.tsx';
 import { DishAddControl } from '../components/DishAddControl.tsx';
 import { DishMedia } from '../components/DishMedia.tsx';
+import { TableGamesLounge } from '../components/games/TableGamesLounge.tsx';
 import { QrCodeGraphic } from '../components/QrCodeGraphic.tsx';
 import { scrollToTarget } from '../components/SmoothScroll.tsx';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
@@ -62,38 +64,58 @@ const CURATED_SIGNATURE_IDS = [
   'shakes-kesar-pista-shake',
 ];
 
-const GUEST_REVIEWS = [
-  {
-    name: 'Ananya Deshmukh',
-    locality: 'Sector 27, Nava Raipur',
-    rating: 5,
-    dish: 'Paneer Butter Masala & Garlic Naan',
-    quote:
-      'Every family dinner feels unhurried and warm here. The paneer gravy is rich without being heavy, and ordering right from the table QR saved us so much waiting time.',
-  },
-  {
-    name: 'Raghavendra Patel',
-    locality: 'Atal Nagar, Raipur',
-    rating: 5,
-    dish: 'Veg Special Thali & Kesar Rasmalai',
-    quote:
-      'Cleanest pure-vegetarian kitchen in Nawagaon. Whether our parents want a classic thali or the kids ask for wood-fired pizza and cold coffee, everyone leaves smiling.',
-  },
-  {
-    name: 'Meenakshi & Vivek Verma',
-    locality: 'Sector 29, Nava Raipur',
-    rating: 5,
-    dish: 'Masala Dosa & Paneer Tikka',
-    quote:
-      'Crispy dosas, smoky tandoori tikka, and saffron rasmalai that tastes homemade. Swad Sangwari has become our Sunday evening ritual.',
-  },
-];
-
 export function HomePage({ onNavigate }: HomePageProps) {
-  const { categories, items, tables, setCartOpen } = useRestaurant();
+  const {
+    categories,
+    items,
+    tables,
+    setCartOpen,
+    reviews,
+    stats,
+    submitReview,
+  } = useRestaurant();
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
   const [activeTab, setActiveTab] = useState<ShowcaseTabId>('all');
   const [showAllCategories, setShowAllCategories] = useState(false);
+
+  const [reviewFormOpen, setReviewFormOpen] = useState(false);
+  const [revName, setRevName] = useState('');
+  const [revLocality, setRevLocality] = useState('');
+  const [revDish, setRevDish] = useState('');
+  const [revRating, setRevRating] = useState(5);
+  const [revQuote, setRevQuote] = useState('');
+  const [revSubmitting, setRevSubmitting] = useState(false);
+  const [revError, setRevError] = useState<string | null>(null);
+  const [revSuccess, setRevSuccess] = useState(false);
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRevError(null);
+    setRevSubmitting(true);
+    try {
+      await submitReview({
+        name: revName,
+        locality: revLocality,
+        rating: revRating,
+        dish: revDish,
+        quote: revQuote,
+      });
+      setRevName('');
+      setRevLocality('');
+      setRevDish('');
+      setRevRating(5);
+      setRevQuote('');
+      setRevSuccess(true);
+      setReviewFormOpen(false);
+      window.setTimeout(() => setRevSuccess(false), 5000);
+    } catch (err) {
+      setRevError(
+        err instanceof Error ? err.message : 'Unable to save your review right now.'
+      );
+    } finally {
+      setRevSubmitting(false);
+    }
+  };
 
   const heroTapCountRef = useRef(0);
   const heroTapTimerRef = useRef<number | null>(null);
@@ -490,19 +512,19 @@ export function HomePage({ onNavigate }: HomePageProps) {
         <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-4 py-12 sm:px-6 lg:grid-cols-4">
           {[
             {
-              value: 12400,
+              value: stats.ordersServed,
               suffix: '+',
               label: 'Fresh Orders Served',
               sub: 'Dine-in, QR table & takeaway',
             },
             {
-              value: 1850,
+              value: stats.totalReviews,
               suffix: '+',
               label: 'Customer Reviews',
               sub: 'Across Nava Raipur families',
             },
             {
-              value: 4.9,
+              value: stats.averageRating,
               decimals: 1,
               suffix: ' ★',
               label: 'Dining Rating',
@@ -936,6 +958,40 @@ export function HomePage({ onNavigate }: HomePageProps) {
         </div>
       </section>
 
+      {/* 5B. TABLE GAMES LOUNGE (Boredom Buster While Food Is Prepared) */}
+      <section id="games" className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
+        >
+          <div>
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-[var(--primary)]">
+              <Gamepad2 className="h-4 w-4" />
+              <span>Wait-Time Entertainment</span>
+            </div>
+            <h2 className="mt-2 font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+              Table Games Lounge
+            </h2>
+          </div>
+          <p className="max-w-md text-sm text-[var(--muted-foreground)]">
+            Waiting at your table or craving quick fun? Catch hot snacks,
+            solve spice memory pairs, or challenge Chef Bot and friends.
+          </p>
+        </motion.div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <TableGamesLounge />
+        </motion.div>
+      </section>
+
       {/* 6. CUSTOMER REVIEWS & LIVE TABLE QR ORDERING */}
       <section
         id="reviews"
@@ -957,25 +1013,157 @@ export function HomePage({ onNavigate }: HomePageProps) {
               </h2>
             </motion.div>
 
-            <div className="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
-              <div className="flex items-center gap-0.5 text-[var(--primary)]">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star key={i} className="h-4 w-4 fill-current" />
-                ))}
+            <div className="flex flex-wrap items-center gap-4 text-sm text-[var(--muted-foreground)]">
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-0.5 text-[var(--primary)]">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Star key={i} className="h-4 w-4 fill-current" />
+                  ))}
+                </div>
+                <span className="font-semibold text-[var(--foreground)] tabular-nums">
+                  {stats.averageRating.toFixed(1)} / 5
+                </span>
+                <span className="tabular-nums">
+                  from {stats.totalReviews.toLocaleString('en-IN')}+ reviews
+                </span>
               </div>
-              <span className="font-semibold text-[var(--foreground)] tabular-nums">
-                4.9 / 5
-              </span>
-              <span>from 1,850+ reviews</span>
+
+              <button
+                type="button"
+                onClick={() => setReviewFormOpen((v) => !v)}
+                className="rounded-xl border border-[var(--primary)]/50 bg-[var(--background)] px-3.5 py-2 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors whitespace-nowrap"
+              >
+                {reviewFormOpen ? 'Close Form' : 'Write a Review'}
+              </button>
             </div>
           </div>
 
+          {revSuccess && (
+            <div className="mt-6 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 text-sm font-medium text-emerald-300">
+              Thank you! Your review is live on Swad Sangwari.
+            </div>
+          )}
+
+          <AnimatePresence>
+            {reviewFormOpen && (
+              <motion.form
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.24 }}
+                onSubmit={handleReviewSubmit}
+                className="mt-6 overflow-hidden rounded-2xl border border-[var(--primary)]/35 bg-[var(--background)] p-5 sm:p-6 space-y-4"
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
+                      Your Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={48}
+                      value={revName}
+                      onChange={(e) => setRevName(e.target.value)}
+                      placeholder="e.g. Rohan Sharma"
+                      className="field py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
+                      Locality or Table
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={revLocality}
+                      onChange={(e) => setRevLocality(e.target.value)}
+                      placeholder="e.g. Sector 28 / Table 4"
+                      className="field py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
+                      Favourite Dish Tried
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={revDish}
+                      onChange={(e) => setRevDish(e.target.value)}
+                      placeholder="e.g. Paneer Butter Masala"
+                      className="field py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-[var(--muted-foreground)]">
+                      Your Rating:
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRevRating(star)}
+                          aria-label={`Rate ${star} stars`}
+                          className="p-1 text-[var(--primary)]"
+                        >
+                          <Star
+                            className={`h-5 w-5 ${
+                              star <= revRating
+                                ? 'fill-current'
+                                : 'opacity-30'
+                            }`}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
+                    Share your dining experience
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    minLength={8}
+                    maxLength={320}
+                    value={revQuote}
+                    onChange={(e) => setRevQuote(e.target.value)}
+                    placeholder="How were the dishes, sweets, or table service?"
+                    className="field py-2 text-sm"
+                  />
+                </div>
+
+                {revError && (
+                  <p className="text-xs text-rose-400">{revError}</p>
+                )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={revSubmitting}
+                    className="btn-gold-sm px-6 py-2.5"
+                  >
+                    {revSubmitting ? 'Posting…' : 'Post Review'}
+                  </button>
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
+
           <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
-            {/* 3 Testimonial Cards */}
+            {/* 3 Latest Live Guest Testimonial Cards */}
             <div className="grid grid-cols-1 gap-5 md:grid-cols-3 lg:col-span-8">
-              {GUEST_REVIEWS.map((review, idx) => (
+              {reviews.slice(0, 3).map((review, idx) => (
                 <motion.article
-                  key={review.name}
+                  key={review.id}
                   initial={{ opacity: 0, y: 20 }}
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.15 }}
@@ -1303,6 +1491,13 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   className="hover:text-[var(--primary)]"
                 >
                   Table QR Ordering
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollToTarget('#games')}
+                  className="hover:text-[var(--primary)]"
+                >
+                  Table Games
                 </button>
                 <button
                   type="button"

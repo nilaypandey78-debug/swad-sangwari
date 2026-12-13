@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   Clock,
+  Gamepad2,
   QrCode,
   Receipt,
   Search,
@@ -13,6 +14,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { DishAddControl } from '../components/DishAddControl.tsx';
+import { TableGamesModal } from '../components/games/TableGamesLounge.tsx';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type { MenuItem, OrderStatus } from '../types.ts';
 
@@ -58,6 +60,7 @@ export function MenuPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [hideOutOfStock, setHideOutOfStock] = useState(false);
   const [billSuccess, setBillSuccess] = useState(false);
+  const [gamesOpen, setGamesOpen] = useState(false);
 
   useEffect(() => {
     if (initialCategory) {
@@ -225,9 +228,19 @@ export function MenuPage({
         <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
           <div className="rounded-xl border border-[var(--primary)]/30 bg-[var(--card)] px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-sm font-semibold">
-                <Clock className="h-4 w-4 text-[var(--primary)]" />
-                <span>Live Kitchen Status</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2.5 text-sm font-semibold">
+                  <Clock className="h-4 w-4 text-[var(--primary)]" />
+                  <span>Live Kitchen Status</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGamesOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--primary)]/45 bg-[var(--background)] px-3 py-1 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors whitespace-nowrap"
+                >
+                  <Gamepad2 className="h-3.5 w-3.5" />
+                  <span>Bored? Play Table Games</span>
+                </button>
               </div>
               <div className="flex flex-wrap items-center gap-4">
                 {liveTableOrders.slice(0, 3).map((ord) => (
@@ -299,6 +312,15 @@ export function MenuPage({
               />
               <span>In stock only</span>
             </label>
+
+            <button
+              type="button"
+              onClick={() => setGamesOpen(true)}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[var(--primary)]/40 bg-[var(--card)] px-3.5 py-2 text-xs font-semibold text-[var(--primary)] hover:border-[var(--primary)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Gamepad2 className="h-4 w-4" />
+              <span>Play Table Games</span>
+            </button>
           </div>
         </div>
 
@@ -487,6 +509,8 @@ export function MenuPage({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <TableGamesModal open={gamesOpen} onClose={() => setGamesOpen(false)} />
     </div>
   );
 }
