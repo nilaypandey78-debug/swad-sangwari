@@ -23,6 +23,11 @@ import {
 } from './context/RestaurantContext.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { WaiterPage } from './pages/WaiterPage.tsx';
+import {
+  getStaticPreviewPin,
+  setStaticPreviewPin,
+  verifyStaffPinRequest,
+} from './utils/staffAuth.ts';
 
 type StaffView = 'hub' | 'admin' | 'waiter';
 
@@ -133,10 +138,19 @@ function StaffPortalShell() {
       lockPortal();
       return;
     }
-    fetch('/api/staff/session', {
-      headers: { 'x-staff-token': tok },
+    if (tok === 'static-preview') {
+      setIsDefaultPin(getStaticPreviewPin() === '1234');
+      return;
+    }
+    fetch(withBase('/api/staff/session'), {
+      credentials: 'same-origin',
+      headers: { 'x-staff-token': tok, Accept: 'application/json' },
     })
       .then(async (res) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.status === 404 || !ct.includes('application/json')) {
+          return;
+        }
         if (!res.ok) {
           lockPortal();
           return;
@@ -165,37 +179,25 @@ function StaffPortalShell() {
     setVerifying(true);
     setPinError('');
     try {
-      const res = await fetch('/api/staff/verify-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: trimmed }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        isDefaultPin?: boolean;
-        staffToken?: string;
-      };
-      if (!res.ok || !data.ok) {
-        setPinError(data.error || 'Incorrect PIN. Please try again.');
+      const result = await verifyStaffPinRequest(trimmed);
+      if (!result.ok) {
+        setPinError(result.error || 'Incorrect PIN. Please try again.');
         setPinInput('');
         return;
       }
-      if (typeof data.isDefaultPin === 'boolean') {
-        setIsDefaultPin(data.isDefaultPin);
+      if (typeof result.isDefaultPin === 'boolean') {
+        setIsDefaultPin(result.isDefaultPin);
       }
       try {
         window.sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
-        if (data.staffToken) {
-          window.sessionStorage.setItem(STAFF_TOKEN_KEY, data.staffToken);
+        if (result.staffToken) {
+          window.sessionStorage.setItem(STAFF_TOKEN_KEY, result.staffToken);
         }
       } catch {
         // Ignore storage error
       }
       setPinInput('');
       setPinLocked(false);
-    } catch {
-      setPinError('Unable to verify PIN right now. Please try again.');
     } finally {
       setVerifying(false);
     }
@@ -262,8 +264,28 @@ function StaffPortalShell() {
 
     setSavingPin(true);
     try {
-      const res = await fetch('/api/staff/pin', {
+      if (tok === 'static-preview') {
+        const currentExpected = getStaticPreviewPin();
+        if (currentPinVal.trim() !== currentExpected) {
+          setPinUpdateError('Current PIN is incorrect.');
+          return;
+        }
+        setStaticPreviewPin(newPinVal.trim());
+        setIsDefaultPin(newPinVal.trim() === '1234');
+        setPinUpdateSuccess(true);
+        setCurrentPinVal('');
+        setNewPinVal('');
+        setConfirmPinVal('');
+        setTimeout(() => {
+          setShowChangePin(false);
+          setPinUpdateSuccess(false);
+        }, 1200);
+        return;
+      }
+
+      const res = await fetch(withBase('/api/staff/pin'), {
         method: 'PUT',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
           'x-staff-token': tok,

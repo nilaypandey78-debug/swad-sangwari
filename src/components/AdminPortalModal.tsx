@@ -2,10 +2,10 @@ import { ArrowRight, Delete, Lock, ShieldCheck, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { STAFF_TOKEN_KEY } from '../context/RestaurantContext.tsx';
+import { getBasePrefix, verifyStaffPinRequest } from '../utils/staffAuth.ts';
 
 const SESSION_UNLOCK_KEY = 'swad_staff_unlocked';
-const RAW_BASE = import.meta.env.BASE_URL || '/';
-const BASE_PREFIX = RAW_BASE === '/' ? '' : RAW_BASE.replace(/\/+$/, '');
+const BASE_PREFIX = getBasePrefix();
 
 interface AdminPortalModalProps {
   open: boolean;
@@ -40,67 +40,35 @@ export function AdminPortalModal({ open, onClose }: AdminPortalModalProps) {
     setVerifying(true);
     setPinError('');
 
-    let isStaticHost = false;
-    try {
-      const res = await fetch('/api/staff/verify-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: trimmed }),
-      });
-      const ct = res.headers.get('content-type') || '';
-
-      if (res.status === 404 || !ct.includes('application/json')) {
-        isStaticHost = true;
-      } else {
-        const data = (await res.json()) as {
-          ok?: boolean;
-          error?: string;
-          staffToken?: string;
-        };
-        if (!res.ok || !data.ok) {
-          setPinError(data.error || 'Incorrect PIN. Please try again.');
-          setPinInput('');
-          setVerifying(false);
-          return;
-        }
-        try {
-          window.sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
-          if (data.staffToken) {
-            window.sessionStorage.setItem(STAFF_TOKEN_KEY, data.staffToken);
-          }
-        } catch {
-          // Ignore storage errors
-        }
-        window.location.href =
-          target === 'admin'
-            ? `${BASE_PREFIX}/staff/admin`
-            : `${BASE_PREFIX}/staff`;
-        return;
-      }
-    } catch {
-      setPinError('Unable to verify PIN right now. Please try again.');
+    const result = await verifyStaffPinRequest(trimmed);
+    if (!result.ok) {
+      setPinError(result.error || 'Incorrect PIN. Please try again.');
+      setPinInput('');
       setVerifying(false);
       return;
     }
 
-    if (isStaticHost) {
-      if (trimmed !== '1234') {
-        setPinError('Incorrect PIN. Please try again.');
-        setPinInput('');
-        setVerifying(false);
-        return;
+    try {
+      window.sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
+      if (result.staffToken) {
+        window.sessionStorage.setItem(STAFF_TOKEN_KEY, result.staffToken);
       }
-      try {
-        window.sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
-        window.sessionStorage.setItem(STAFF_TOKEN_KEY, 'static-preview');
-      } catch {
-        // Ignore storage errors
-      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (result.isStaticHost) {
       window.location.href =
         target === 'admin'
           ? `${BASE_PREFIX}/staff.html?view=admin`
           : `${BASE_PREFIX}/staff.html`;
+      return;
     }
+
+    window.location.href =
+      target === 'admin'
+        ? `${BASE_PREFIX}/staff/admin`
+        : `${BASE_PREFIX}/staff`;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
