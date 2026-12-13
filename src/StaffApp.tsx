@@ -504,8 +504,12 @@ function StaffPortalShell() {
             <header className="border-b border-[var(--border)] bg-[var(--card)]">
               <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
                 <div className="flex items-center gap-3">
-                  <span className="grid h-10 w-10 place-items-center rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] font-display text-base font-bold text-[var(--primary)]">
-                    SS
+                  <span className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/65 bg-[#191919]">
+                    <img
+                      src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
+                      alt="Swad Sangwari brand crest"
+                      className="h-full w-full scale-[1.06] object-cover"
+                    />
                   </span>
                   <div>
                     <p className="font-display text-2xl font-semibold leading-none">

@@ -65,9 +65,13 @@ export function Navbar({ currentPath, onNavigate }: NavbarProps) {
           <motion.span
             whileHover={{ scale: 1.06 }}
             transition={{ duration: 0.2 }}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] font-display text-base font-bold text-[var(--primary)] shadow-sm transition-colors group-hover:border-[var(--primary)]"
+            className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/70 bg-[#191919] shadow-sm transition-colors group-hover:border-[var(--primary)]"
           >
-            SS
+            <img
+              src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
+              alt="Swad Sangwari brand crest"
+              className="h-full w-full scale-[1.06] object-cover"
+            />
           </motion.span>
           <div className="flex flex-col leading-none">
             <span className="font-display text-xl font-semibold tracking-wide text-[var(--foreground)] whitespace-nowrap shrink-0">

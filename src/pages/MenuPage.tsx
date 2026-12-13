@@ -8,6 +8,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Truck,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
@@ -190,13 +191,33 @@ export function MenuPage({
           </div>
         </div>
       ) : (
-        <div className="border-b border-[var(--border)] bg-[var(--card)]/60">
+        <div className="border-b border-[var(--border)] bg-[var(--card)]/70">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-            <p className="text-xs text-[var(--muted-foreground)]">
-              Dining in? Pick your table to order directly from your phone, or order
-              for pickup / delivery.
-            </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--foreground)]/90">
+              <Truck className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+              <span>
+                <strong className="text-[var(--primary)]">
+                  {hotelPolicy.allowOnlineTakeawayDelivery
+                    ? 'Online Ordering Open'
+                    : 'Dine-In Ordering'}
+                </strong>
+                {' · '}
+                {hotelPolicy.allowOnlineTakeawayDelivery
+                  ? 'Home Delivery across Nava Raipur (Free ₹299+) & Express Self-Pickup'
+                  : 'Select your table below to verify in-restaurant dining'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {hotelPolicy.allowOnlineTakeawayDelivery && (
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--primary)]/45 bg-[var(--background)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors whitespace-nowrap"
+                >
+                  <ShoppingBag className="h-3.5 w-3.5" />
+                  <span>{cartCount > 0 ? `Checkout (${cartCount})` : 'Track / Cart'}</span>
+                </button>
+              )}
               <label htmlFor="quick-table-pick" className="sr-only">
                 Select table
               </label>

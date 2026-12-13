@@ -24,6 +24,7 @@ import type {
   OrderSource,
   OrderStatus,
   OrderType,
+  PaymentMethod,
   RestaurantState,
   RestaurantStats,
   StaffHotelGuardState,
@@ -176,7 +177,7 @@ function loadHotelGuard(tables: TableInfo[]): StaffHotelGuardState {
   }
   const fallback: StaffHotelGuardState = {
     inHotelOnlyMode: true,
-    allowOnlineTakeawayDelivery: false,
+    allowOnlineTakeawayDelivery: true,
     hotelDiningCode: '4820',
     hotelLat: 21.1619,
     hotelLng: 81.7892,
@@ -585,7 +586,61 @@ app.get('/api/state', (_req, res) => {
   });
 });
 
-// Place a new order (QR Dine-In, Takeaway, Delivery, or Waiter)
+const publicWriteRateMap = new Map<string, { count: number; resetAt: number }>();
+function checkPublicWriteLimit(ip: string, bucket: string, maxPerMin = 25): boolean {
+  const key = `${bucket}:${ip}`;
+  const now = Date.now();
+  const entry = publicWriteRateMap.get(key);
+  if (!entry || entry.resetAt <= now) {
+    publicWriteRateMap.set(key, { count: 1, resetAt: now + 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= maxPerMin) return false;
+  entry.count += 1;
+  return true;
+}
+
+// Track Online / Counter Order by Order Number + Phone
+app.get('/api/orders/track', (req, res) => {
+  if (!checkPublicWriteLimit(req.ip || 'unknown', 'track', 30)) {
+    res.status(429).json({ error: 'Too many tracking requests. Please wait a minute.' });
+    return;
+  }
+  const orderNumber =
+    typeof req.query.orderNumber === 'string'
+      ? req.query.orderNumber.trim().toUpperCase()
+      : '';
+  const phoneDigits =
+    typeof req.query.phone === 'string'
+      ? req.query.phone.replace(/\D/g, '')
+      : '';
+
+  if (!orderNumber) {
+    res.status(400).json({ error: 'Please enter your order number (e.g. SS-101).' });
+    return;
+  }
+  const order = state.orders.find(
+    (o) => o.orderNumber.toUpperCase() === orderNumber
+  );
+  if (!order) {
+    res.status(404).json({ error: `Order "${orderNumber}" not found.` });
+    return;
+  }
+  const storedDigits = (order.customerPhone || '').replace(/\D/g, '');
+  if (
+    storedDigits &&
+    (!phoneDigits || !storedDigits.endsWith(phoneDigits.slice(-4)))
+  ) {
+    res.status(403).json({
+      error: 'Phone verification did not match this order. Enter the last 4 or full digits of your mobile number.',
+    });
+    return;
+  }
+
+  res.json({ order });
+});
+
+// Place a new order (QR Dine-In, Online Pickup, Online Delivery, or Waiter)
 app.post('/api/orders', (req, res) => {
   const {
     type,
@@ -595,7 +650,9 @@ app.post('/api/orders', (req, res) => {
     customerName,
     customerPhone,
     address,
+    deliveryZone,
     pickupTime,
+    paymentMethod,
     notes,
     verification,
     items: requestedItems,
@@ -607,7 +664,9 @@ app.post('/api/orders', (req, res) => {
     customerName?: string;
     customerPhone?: string;
     address?: string;
+    deliveryZone?: string;
     pickupTime?: string;
+    paymentMethod?: PaymentMethod;
     notes?: string;
     verification?: {
       method?: 'qr' | 'code' | 'gps';
@@ -692,10 +751,14 @@ app.post('/api/orders', (req, res) => {
     });
   }
 
-  const total = verifiedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const packagingFee = orderType === 'dine-in' ? 0 : 15;
+  const deliveryFee =
+    orderType === 'delivery' ? (subtotal >= 299 ? 0 : 30) : 0;
+  const total = subtotal + packagingFee + deliveryFee;
   const totalCount = verifiedItems.reduce((sum, item) => sum + item.quantity, 0);
 
-  // Enforce In-Hotel & Staff Security Verification (blocks fake/fun online orders)
+  // Enforce In-Hotel & Staff Security Verification + Online Order Protection
   if (orderSource === 'waiter') {
     const providedStaffToken =
       typeof req.headers['x-staff-token'] === 'string'
@@ -770,6 +833,20 @@ app.post('/api/orders', (req, res) => {
         return;
       }
 
+      if (!checkPublicWriteLimit(req.ip || 'unknown', 'online-order', 8)) {
+        res.status(429).json({
+          error: 'Too many online orders placed in a short time. Please wait a minute.',
+        });
+        return;
+      }
+
+      if (!customerName || customerName.trim().length < 2) {
+        res.status(400).json({
+          error: 'Please enter your name for pickup or delivery.',
+        });
+        return;
+      }
+
       const digits = (customerPhone || '').replace(/\D/g, '').slice(-10);
       if (!/^[6-9]\d{9}$/.test(digits)) {
         res.status(400).json({
@@ -778,10 +855,27 @@ app.post('/api/orders', (req, res) => {
         });
         return;
       }
+
+      if (orderType === 'delivery' && (!address || address.trim().length < 8)) {
+        res.status(400).json({
+          error: 'Please enter a complete Nava Raipur delivery address.',
+        });
+        return;
+      }
     }
   }
   const now = new Date().toISOString();
   const orderNumber = `SS-${orderSequence++}`;
+  const validPayment: PaymentMethod | undefined =
+    paymentMethod === 'upi_on_delivery' ||
+    paymentMethod === 'cash_on_delivery' ||
+    paymentMethod === 'pay_at_counter'
+      ? paymentMethod
+      : orderType === 'dine-in'
+        ? undefined
+        : orderType === 'takeaway'
+          ? 'pay_at_counter'
+          : 'upi_on_delivery';
 
   const newOrder: Order = {
     id: `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -792,12 +886,17 @@ app.post('/api/orders', (req, res) => {
       ? { waiterName: waiterName.trim() }
       : {}),
     ...(table ? { tableId: table.id, tableLabel: table.label } : {}),
-    ...(customerName?.trim() ? { customerName: customerName.trim() } : {}),
-    ...(customerPhone?.trim() ? { customerPhone: customerPhone.trim() } : {}),
-    ...(address?.trim() ? { address: address.trim() } : {}),
-    ...(pickupTime?.trim() ? { pickupTime: pickupTime.trim() } : {}),
-    ...(notes?.trim() ? { notes: notes.trim() } : {}),
+    ...(customerName?.trim() ? { customerName: customerName.trim().slice(0, 60) } : {}),
+    ...(customerPhone?.trim() ? { customerPhone: customerPhone.trim().slice(0, 20) } : {}),
+    ...(address?.trim() ? { address: address.trim().slice(0, 220) } : {}),
+    ...(deliveryZone?.trim() ? { deliveryZone: deliveryZone.trim().slice(0, 60) } : {}),
+    ...(pickupTime?.trim() ? { pickupTime: pickupTime.trim().slice(0, 40) } : {}),
+    ...(validPayment ? { paymentMethod: validPayment } : {}),
+    ...(notes?.trim() ? { notes: notes.trim().slice(0, 200) } : {}),
     items: verifiedItems,
+    subtotal,
+    packagingFee,
+    deliveryFee,
     total,
     status: orderSource === 'waiter' ? 'confirmed' : 'pending',
     createdAt: now,
@@ -1344,20 +1443,6 @@ app.patch('/api/staff/hotel-guard', (req, res) => {
 });
 
 // Table Games Leaderboard Backend APIs
-const publicWriteRateMap = new Map<string, { count: number; resetAt: number }>();
-function checkPublicWriteLimit(ip: string, bucket: string, maxPerMin = 25): boolean {
-  const key = `${bucket}:${ip}`;
-  const now = Date.now();
-  const entry = publicWriteRateMap.get(key);
-  if (!entry || entry.resetAt <= now) {
-    publicWriteRateMap.set(key, { count: 1, resetAt: now + 60 * 1000 });
-    return true;
-  }
-  if (entry.count >= maxPerMin) return false;
-  entry.count += 1;
-  return true;
-}
-
 app.get('/api/games/leaderboard', (_req, res) => {
   res.json(gamesLeaderboard);
 });

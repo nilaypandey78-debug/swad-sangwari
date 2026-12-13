@@ -508,8 +508,12 @@ export function AdminPage({
             <div>
               <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
                 <div className="flex items-center gap-3">
-                  <span className="grid h-9 w-9 place-items-center rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] font-display text-sm font-bold text-[var(--primary)]">
-                    SS
+                  <span className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/65 bg-[#191919]">
+                    <img
+                      src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
+                      alt="Swad Sangwari brand crest"
+                      className="h-full w-full scale-[1.06] object-cover"
+                    />
                   </span>
                   <div>
                     <p className="font-display text-lg font-semibold leading-tight">
@@ -936,9 +940,25 @@ export function AdminPage({
                             </span>
                           </div>
 
-                          {(order.customerPhone || order.address || order.pickupTime) && (
+                          {(order.customerPhone ||
+                            order.address ||
+                            order.pickupTime ||
+                            order.deliveryZone ||
+                            order.paymentMethod) && (
                             <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">
-                              {[order.customerPhone, order.pickupTime, order.address]
+                              {[
+                                order.customerPhone,
+                                order.pickupTime,
+                                order.deliveryZone,
+                                order.paymentMethod === 'upi_on_delivery'
+                                  ? 'UPI on Delivery'
+                                  : order.paymentMethod === 'cash_on_delivery'
+                                  ? 'Cash on Delivery'
+                                  : order.paymentMethod === 'pay_at_counter'
+                                  ? 'Pay at Counter'
+                                  : undefined,
+                                order.address,
+                              ]
                                 .filter(Boolean)
                                 .join(' · ')}
                             </p>
@@ -1404,7 +1424,7 @@ export function AdminPage({
                           Allow Remote Online Pickup / Delivery
                         </p>
                         <p className="text-xs text-[var(--muted-foreground)]">
-                          Keep OFF to block all outside-hotel online orders
+                          Enable for website home delivery &amp; pickup (10-digit mobile &amp; address required); turn OFF to pause remote orders
                         </p>
                       </div>
                       <button

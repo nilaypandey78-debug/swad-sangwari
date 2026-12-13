@@ -177,9 +177,13 @@ export function WelcomeSplash({
                     opacity="0.65"
                   />
                 </motion.svg>
-                <span className="relative font-display text-3xl font-semibold tracking-widest text-[var(--primary)] sm:text-4xl">
-                  SS
-                </span>
+                <div className="relative h-[4.7rem] w-[4.7rem] overflow-hidden rounded-full border border-[var(--primary)]/70 bg-[#191919] shadow-lg sm:h-[5.45rem] sm:w-[5.45rem]">
+                  <img
+                    src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
+                    alt="Swad Sangwari brand crest"
+                    className="h-full w-full scale-[1.06] object-cover"
+                  />
+                </div>
               </motion.div>
 
               {/* Devanagari Welcome Line */}

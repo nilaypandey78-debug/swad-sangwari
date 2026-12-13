@@ -407,8 +407,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
               transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
               className="flex items-center gap-3.5"
             >
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[var(--primary)]/70 bg-[var(--secondary)]/85 font-display text-base font-bold text-[var(--primary)] shadow-md">
-                SS
+              <span className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/75 bg-[#191919] shadow-md">
+                <img
+                  src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
+                  alt="Swad Sangwari brand crest"
+                  className="h-full w-full scale-[1.06] object-cover"
+                />
               </span>
               <p className="text-sm font-medium tracking-wide text-[var(--primary)]">
                 स्वाद संगवारी <span aria-hidden="true">·</span> Swad Sangwari{' '}
@@ -484,7 +488,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 ·
               </span>
               <span className="text-[var(--foreground)]/90">
-                Table QR &amp; Takeaway
+                Online Delivery, Pickup &amp; Table QR
               </span>
             </motion.div>
           </div>
@@ -1374,8 +1378,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
             <div className="space-y-3 md:col-span-2">
               <div className="flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-full border border-[var(--primary)]/60 bg-[var(--secondary)] font-display text-base font-bold text-[var(--primary)]">
-                  SS
+                <span className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/65 bg-[#191919] shadow-sm">
+                  <img
+                    src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
+                    alt="Swad Sangwari brand crest"
+                    className="h-full w-full scale-[1.06] object-cover"
+                  />
                 </span>
                 <div>
                   <p className="font-display text-xl font-semibold">

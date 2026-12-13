@@ -25,6 +25,7 @@ import type {
   OrderSource,
   OrderStatus,
   OrderType,
+  PaymentMethod,
   RestaurantState,
   RestaurantStats,
   TableInfo,
@@ -49,7 +50,9 @@ interface PlaceOrderInput {
   customerName?: string;
   customerPhone?: string;
   address?: string;
+  deliveryZone?: string;
   pickupTime?: string;
+  paymentMethod?: PaymentMethod;
   notes?: string;
 }
 
@@ -129,6 +132,7 @@ interface RestaurantContextValue {
   }) => Promise<GuestReview>;
   deleteReview: (id: string) => Promise<void>;
   resetLeaderboard: () => Promise<void>;
+  trackOnlineOrder: (orderNumber: string, phone: string) => Promise<Order>;
 }
 
 const RestaurantContext = createContext<RestaurantContextValue | null>(null);
@@ -140,7 +144,7 @@ export const STAFF_TOKEN_KEY = 'swad_staff_token';
 
 const DEFAULT_HOTEL_POLICY: HotelPublicPolicy = {
   inHotelOnlyMode: true,
-  allowOnlineTakeawayDelivery: false,
+  allowOnlineTakeawayDelivery: true,
   hotelRadiusMeters: 250,
 };
 
@@ -995,6 +999,28 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     if (json.leaderboard) setLeaderboard(json.leaderboard);
   }, []);
 
+  const trackOnlineOrder = useCallback(
+    async (orderNumber: string, phone: string): Promise<Order> => {
+      const cleanOrd = orderNumber.trim().toUpperCase();
+      const cleanPhone = phone.replace(/\D/g, '');
+      const res = await fetch(
+        `/api/orders/track?orderNumber=${encodeURIComponent(cleanOrd)}&phone=${encodeURIComponent(cleanPhone)}`
+      );
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        const local = orders.find((o) => o.orderNumber.toUpperCase() === cleanOrd);
+        if (local) return local;
+        throw new Error('Order tracking requires the live restaurant server.');
+      }
+      const json = (await res.json()) as { order?: Order; error?: string };
+      if (!res.ok || !json.order) {
+        throw new Error(json.error || 'Order not found.');
+      }
+      return json.order;
+    },
+    [orders]
+  );
+
   const value: RestaurantContextValue = {
     loading,
     connected,
@@ -1040,6 +1066,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     submitReview,
     deleteReview,
     resetLeaderboard,
+    trackOnlineOrder,
   };
 
   return (

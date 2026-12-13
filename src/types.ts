@@ -2,6 +2,11 @@ export type OrderType = 'dine-in' | 'takeaway' | 'delivery';
 
 export type OrderSource = 'customer_qr' | 'customer_web' | 'waiter';
 
+export type PaymentMethod =
+  | 'upi_on_delivery'
+  | 'cash_on_delivery'
+  | 'pay_at_counter';
+
 export type OrderStatus =
   | 'pending'
   | 'confirmed'
@@ -67,9 +72,14 @@ export interface Order {
   customerName?: string;
   customerPhone?: string;
   address?: string;
+  deliveryZone?: string;
   pickupTime?: string;
+  paymentMethod?: PaymentMethod;
   notes?: string;
   items: OrderItem[];
+  subtotal?: number;
+  packagingFee?: number;
+  deliveryFee?: number;
   total: number;
   status: OrderStatus;
   createdAt: string;

@@ -1,6 +1,6 @@
 {
   "inHotelOnlyMode": true,
-  "allowOnlineTakeawayDelivery": false,
+  "allowOnlineTakeawayDelivery": true,
   "hotelDiningCode": "4820",
   "hotelLat": 21.1619,
   "hotelLng": 81.7892,
@@ -18,6 +18,15 @@
     "T10": "54b91435151c"
   },
   "blockedAttempts": [
+    {
+      "id": "blk_1797144533315_8nr0",
+      "timestamp": "2026-12-13T06:48:53.316Z",
+      "orderType": "dine-in",
+      "tableId": "T1",
+      "reason": "Outside hotel / unverified dine-in attempt blocked",
+      "itemCount": 1,
+      "attemptedTotal": 100
+    },
     {
       "id": "blk_1795964686192_bghj",
       "timestamp": "2026-11-29T15:04:46.192Z",
