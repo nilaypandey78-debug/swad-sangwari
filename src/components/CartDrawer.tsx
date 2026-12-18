@@ -20,6 +20,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type { Order, OrderStatus, OrderType, PaymentMethod } from '../types.ts';
+import { isSplittableSoup } from '../utils/soupSplit.ts';
 
 const STATUS_META: Record<
   OrderStatus,
@@ -81,7 +82,9 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
     cart,
     cartCount,
     cartTotal,
+    items,
     setCartQty,
+    toggleCartSoupSplit,
     clearCart,
     tables,
     activeTable,
@@ -608,52 +611,79 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       </button>
                     </div>
 
-                    {cart.map((entry) => (
-                      <div
-                        key={entry.key}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="veg-mark" aria-hidden="true">
-                              <span />
-                            </span>
-                            <p className="truncate text-sm font-semibold">
-                              {entry.name}
+                    {cart.map((entry) => {
+                      const matchedMenu = items.find(
+                        (m) => m.id === entry.menuItemId
+                      );
+                      const canSplitSoup =
+                        Boolean(entry.splitBowl) ||
+                        (matchedMenu ? isSplittableSoup(matchedMenu) : false);
+                      return (
+                        <div
+                          key={entry.key}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="veg-mark" aria-hidden="true">
+                                <span />
+                              </span>
+                              <p className="truncate text-sm font-semibold">
+                                {entry.name}
+                              </p>
+                            </div>
+                            <p className="mt-0.5 text-xs text-[var(--muted-foreground)] tabular-nums">
+                              {entry.portionLabel ? `${entry.portionLabel} · ` : ''}₹
+                              {entry.price} each
                             </p>
+                            {canSplitSoup && (
+                              <button
+                                type="button"
+                                onClick={() => toggleCartSoupSplit(entry.key)}
+                                className={`mt-1.5 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                  entry.splitBowl
+                                    ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
+                                    : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:border-[var(--primary)]/50 hover:text-[var(--foreground)]'
+                                }`}
+                              >
+                                <span>
+                                  {entry.splitBowl
+                                    ? '✓ 2 Bowls (1/2 · +₹20) — Tap for 1 Bowl'
+                                    : entry.quantity > 1
+                                      ? '+ Extra Bowl to Divide (+₹20/soup)'
+                                      : '+ Divide into 2 Bowls (+₹20)'}
+                                </span>
+                              </button>
+                            )}
                           </div>
-                          <p className="mt-0.5 text-xs text-[var(--muted-foreground)] tabular-nums">
-                            {entry.portionLabel ? `${entry.portionLabel} · ` : ''}₹
-                            {entry.price} each
-                          </p>
-                        </div>
 
-                        <div className="flex items-center gap-3 shrink-0">
-                          <div className="qty-pill">
-                            <button
-                              type="button"
-                              onClick={() => setCartQty(entry.key, entry.quantity - 1)}
-                              aria-label={`Decrease ${entry.name}`}
-                            >
-                              <Minus className="h-3.5 w-3.5" />
-                            </button>
-                            <span className="min-w-5 text-center text-xs font-bold tabular-nums">
-                              {entry.quantity}
+                          <div className="flex items-center gap-3 shrink-0">
+                            <div className="qty-pill">
+                              <button
+                                type="button"
+                                onClick={() => setCartQty(entry.key, entry.quantity - 1)}
+                                aria-label={`Decrease ${entry.name}`}
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </button>
+                              <span className="min-w-5 text-center text-xs font-bold tabular-nums">
+                                {entry.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setCartQty(entry.key, entry.quantity + 1)}
+                                aria-label={`Increase ${entry.name}`}
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <span className="w-14 text-right text-sm font-semibold text-[var(--primary)] tabular-nums">
+                              ₹{entry.price * entry.quantity}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => setCartQty(entry.key, entry.quantity + 1)}
-                              aria-label={`Increase ${entry.name}`}
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                            </button>
                           </div>
-                          <span className="w-14 text-right text-sm font-semibold text-[var(--primary)] tabular-nums">
-                            ₹{entry.price * entry.quantity}
-                          </span>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Order Placement Form */}

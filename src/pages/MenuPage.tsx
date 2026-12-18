@@ -425,11 +425,15 @@ export function MenuPage({
                     >
                       {category.name}
                     </h2>
-                    {category.notes && category.notes.length > 0 && (
+                    {category.notes && category.notes.length > 0 ? (
                       <p className="mt-0.5 text-xs text-[var(--primary)]">
                         {category.notes.join(' · ')}
                       </p>
-                    )}
+                    ) : category.id === 'soups' ? (
+                      <p className="mt-0.5 text-xs text-[var(--primary)]">
+                        Served in 1 full bowl · Need an extra bowl to divide (1/2)? Select 2 Bowls (+₹20).
+                      </p>
+                    ) : null}
                   </div>
                   <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
                     {catItems.length} items

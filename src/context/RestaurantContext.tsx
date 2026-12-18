@@ -12,6 +12,11 @@ import {
   INITIAL_ITEMS,
   INITIAL_TABLES,
 } from '../data/initialMenu.ts';
+import {
+  isSplittableSoup,
+  SOUP_SPLIT_BOWL_FEE,
+  SOUP_SPLIT_LABEL,
+} from '../utils/soupSplit.ts';
 import type {
   BlockedOrderAttempt,
   CartEntry,
@@ -59,6 +64,7 @@ interface PlaceOrderInput {
 interface DirectOrderItemInput {
   menuItemId: string;
   portionIndex?: number;
+  splitBowl?: boolean;
   quantity: number;
 }
 
@@ -90,9 +96,10 @@ interface RestaurantContextValue {
   verifyDiningCode: (code: string) => Promise<void>;
   verifyHotelGps: () => Promise<number>;
   clearHotelVerification: () => void;
-  addToCart: (item: MenuItem, portionIndex?: number) => void;
+  addToCart: (item: MenuItem, portionIndex?: number, splitBowl?: boolean) => void;
   setCartQty: (key: string, quantity: number) => void;
-  getCartQty: (menuItemId: string, portionIndex?: number) => number;
+  toggleCartSoupSplit: (key: string) => void;
+  getCartQty: (menuItemId: string, portionIndex?: number, splitBowl?: boolean) => number;
   clearCart: () => void;
   placeOrder: (input: PlaceOrderInput) => Promise<Order>;
   placeDirectOrder: (input: PlaceDirectOrderInput) => Promise<Order>;
@@ -621,37 +628,47 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     );
   }, [tables, activeTableId]);
 
-  const addToCart = useCallback((item: MenuItem, portionIndex = 0) => {
-    if (!item.available) return;
-    const pIdx =
-      portionIndex >= 0 && portionIndex < item.prices.length ? portionIndex : 0;
-    const price = item.prices[pIdx];
-    const portionLabel =
-      item.prices.length > 1
-        ? item.portionLabels?.[pIdx] || (pIdx === 0 ? 'Full' : 'Half')
-        : undefined;
-    const key = `${item.id}::${pIdx}`;
+  const addToCart = useCallback(
+    (item: MenuItem, portionIndex = 0, splitBowl = false) => {
+      if (!item.available) return;
+      const pIdx =
+        portionIndex >= 0 && portionIndex < item.prices.length ? portionIndex : 0;
+      const applySplit = Boolean(splitBowl) && isSplittableSoup(item);
+      const price = item.prices[pIdx] + (applySplit ? SOUP_SPLIT_BOWL_FEE : 0);
+      const basePortionLabel =
+        item.prices.length > 1
+          ? item.portionLabels?.[pIdx] || (pIdx === 0 ? 'Full' : 'Half')
+          : undefined;
+      const portionLabel = applySplit
+        ? basePortionLabel
+          ? `${basePortionLabel} · ${SOUP_SPLIT_LABEL}`
+          : SOUP_SPLIT_LABEL
+        : basePortionLabel;
+      const key = applySplit ? `${item.id}::${pIdx}::split` : `${item.id}::${pIdx}`;
 
-    setCart((prev) => {
-      const existing = prev.find((e) => e.key === key);
-      if (existing) {
-        return prev.map((e) =>
-          e.key === key ? { ...e, quantity: e.quantity + 1 } : e
-        );
-      }
-      return [
-        ...prev,
-        {
-          key,
-          menuItemId: item.id,
-          name: item.name,
-          price,
-          ...(portionLabel ? { portionLabel } : {}),
-          quantity: 1,
-        },
-      ];
-    });
-  }, []);
+      setCart((prev) => {
+        const existing = prev.find((e) => e.key === key);
+        if (existing) {
+          return prev.map((e) =>
+            e.key === key ? { ...e, quantity: e.quantity + 1 } : e
+          );
+        }
+        return [
+          ...prev,
+          {
+            key,
+            menuItemId: item.id,
+            name: item.name,
+            price,
+            ...(portionLabel ? { portionLabel } : {}),
+            ...(applySplit ? { splitBowl: true } : {}),
+            quantity: 1,
+          },
+        ];
+      });
+    },
+    []
+  );
 
   const setCartQty = useCallback((key: string, quantity: number) => {
     if (quantity <= 0) {
@@ -663,9 +680,69 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     );
   }, []);
 
+  const toggleCartSoupSplit = useCallback(
+    (key: string) => {
+      setCart((prev) => {
+        const source = prev.find((e) => e.key === key);
+        if (!source) return prev;
+        const menuItem = items.find((m) => m.id === source.menuItemId);
+        if (menuItem && !isSplittableSoup(menuItem) && !source.splitBowl) {
+          return prev;
+        }
+        const parts = source.key.split('::');
+        const pIdx = Number(parts[1]) || 0;
+        const nextSplit = !source.splitBowl;
+        const nextKey = nextSplit
+          ? `${source.menuItemId}::${pIdx}::split`
+          : `${source.menuItemId}::${pIdx}`;
+        const basePrice = menuItem
+          ? menuItem.prices[pIdx] ?? menuItem.prices[0]
+          : Math.max(0, source.price - (source.splitBowl ? SOUP_SPLIT_BOWL_FEE : 0));
+        const nextPrice = basePrice + (nextSplit ? SOUP_SPLIT_BOWL_FEE : 0);
+        const basePortionLabel =
+          menuItem && menuItem.prices.length > 1
+            ? menuItem.portionLabels?.[pIdx] || (pIdx === 0 ? 'Full' : 'Half')
+            : undefined;
+        const nextPortionLabel = nextSplit
+          ? basePortionLabel
+            ? `${basePortionLabel} · ${SOUP_SPLIT_LABEL}`
+            : SOUP_SPLIT_LABEL
+          : basePortionLabel;
+
+        const targetExists = prev.find((e) => e.key === nextKey);
+        if (targetExists) {
+          return prev
+            .filter((e) => e.key !== source.key)
+            .map((e) =>
+              e.key === nextKey
+                ? { ...e, quantity: e.quantity + source.quantity }
+                : e
+            );
+        }
+
+        return prev.map((e) => {
+          if (e.key !== source.key) return e;
+          const updated: CartEntry = {
+            key: nextKey,
+            menuItemId: source.menuItemId,
+            name: source.name,
+            price: nextPrice,
+            ...(nextPortionLabel ? { portionLabel: nextPortionLabel } : {}),
+            ...(nextSplit ? { splitBowl: true } : {}),
+            quantity: source.quantity,
+          };
+          return updated;
+        });
+      });
+    },
+    [items]
+  );
+
   const getCartQty = useCallback(
-    (menuItemId: string, portionIndex = 0) => {
-      const key = `${menuItemId}::${portionIndex}`;
+    (menuItemId: string, portionIndex = 0, splitBowl = false) => {
+      const key = splitBowl
+        ? `${menuItemId}::${portionIndex}::split`
+        : `${menuItemId}::${portionIndex}`;
       return cart.find((e) => e.key === key)?.quantity || 0;
     },
     [cart]
@@ -693,6 +770,9 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         return {
           menuItemId: entry.menuItemId,
           portionIndex: Number(parts[1]) || 0,
+          ...(entry.splitBowl || parts[2] === 'split'
+            ? { splitBowl: true }
+            : {}),
           quantity: entry.quantity,
         };
       });
@@ -1047,6 +1127,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     clearHotelVerification,
     addToCart,
     setCartQty,
+    toggleCartSoupSplit,
     getCartQty,
     clearCart,
     placeOrder,

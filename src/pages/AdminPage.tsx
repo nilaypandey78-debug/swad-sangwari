@@ -968,16 +968,26 @@ export function AdminPage({
                             {order.items.map((line, i) => (
                               <div
                                 key={`${line.menuItemId}-${i}`}
-                                className="flex items-center justify-between py-1.5 text-sm"
+                                className="flex items-center justify-between gap-2 py-1.5 text-sm"
                               >
-                                <span>
+                                <span className="flex flex-wrap items-center gap-1.5">
                                   <strong className="tabular-nums text-[var(--primary)]">
                                     {line.quantity}×
-                                  </strong>{' '}
-                                  {line.name}
-                                  {line.portionLabel ? ` (${line.portionLabel})` : ''}
+                                  </strong>
+                                  <span>{line.name}</span>
+                                  {line.portionLabel && (
+                                    <span
+                                      className={
+                                        line.splitBowl
+                                          ? 'rounded border border-[var(--primary)]/45 bg-[var(--primary)]/12 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--primary)]'
+                                          : 'text-[var(--muted-foreground)]'
+                                      }
+                                    >
+                                      {line.splitBowl ? line.portionLabel : `(${line.portionLabel})`}
+                                    </span>
+                                  )}
                                 </span>
-                                <span className="tabular-nums text-[var(--muted-foreground)]">
+                                <span className="tabular-nums text-[var(--muted-foreground)] shrink-0">
                                   ₹{line.price * line.quantity}
                                 </span>
                               </div>

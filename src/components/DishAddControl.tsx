@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { useState } from 'react';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type { MenuItem } from '../types.ts';
+import { isSplittableSoup, SOUP_SPLIT_BOWL_FEE } from '../utils/soupSplit.ts';
 
 interface DishAddControlProps {
   item: MenuItem;
@@ -12,6 +13,7 @@ interface DishAddControlProps {
 export function DishAddControl({ item, compact = false }: DishAddControlProps) {
   const { addToCart, getCartQty, setCartQty } = useRestaurant();
   const [selectedPortion, setSelectedPortion] = useState(0);
+  const [splitBowl, setSplitBowl] = useState(false);
 
   if (!item.available) {
     return (
@@ -22,8 +24,14 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
   }
 
   const hasMultiplePortions = item.prices.length > 1;
-  const qty = getCartQty(item.id, selectedPortion);
-  const entryKey = `${item.id}::${selectedPortion}`;
+  const splittableSoup = isSplittableSoup(item);
+  const activeSplit = splittableSoup && splitBowl;
+  const qty = getCartQty(item.id, selectedPortion, activeSplit);
+  const entryKey = activeSplit
+    ? `${item.id}::${selectedPortion}::split`
+    : `${item.id}::${selectedPortion}`;
+  const activePrice =
+    item.prices[selectedPortion] + (activeSplit ? SOUP_SPLIT_BOWL_FEE : 0);
 
   return (
     <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -51,6 +59,38 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {splittableSoup && (
+        <div
+          className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]"
+          role="group"
+          aria-label={`Bowl option for ${item.name}`}
+        >
+          <button
+            type="button"
+            onClick={() => setSplitBowl(false)}
+            className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap shrink-0 ${
+              !splitBowl
+                ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+            }`}
+          >
+            1 Bowl ₹{item.prices[selectedPortion]}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSplitBowl(true)}
+            className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap shrink-0 ${
+              splitBowl
+                ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+            }`}
+            title="Divide single soup into 2 half bowls (+₹20)"
+          >
+            2 Bowls (1/2) ₹{item.prices[selectedPortion] + SOUP_SPLIT_BOWL_FEE}
+          </button>
         </div>
       )}
 
@@ -89,9 +129,9 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.94 }}
           transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-          onClick={() => addToCart(item, selectedPortion)}
+          onClick={() => addToCart(item, selectedPortion, activeSplit)}
           className={compact ? 'btn-gold-sm' : 'btn-gold-sm'}
-          aria-label={`Add ${item.name} to cart`}
+          aria-label={`Add ${item.name}${activeSplit ? ' divided in 2 bowls' : ''} for ₹${activePrice} to cart`}
         >
           <Plus className="h-4 w-4" />
           <span>{compact ? 'Add' : 'Add to Cart'}</span>

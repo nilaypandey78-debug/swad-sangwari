@@ -11,6 +11,11 @@ import {
   INITIAL_ITEMS,
   INITIAL_TABLES,
 } from './src/data/initialMenu.ts';
+import {
+  isSplittableSoup,
+  SOUP_SPLIT_BOWL_FEE,
+  SOUP_SPLIT_LABEL,
+} from './src/utils/soupSplit.ts';
 import type {
   BlockedOrderAttempt,
   GameId,
@@ -679,6 +684,7 @@ app.post('/api/orders', (req, res) => {
     items?: Array<{
       menuItemId: string;
       portionIndex?: number;
+      splitBowl?: boolean;
       quantity: number;
     }>;
   };
@@ -737,17 +743,26 @@ app.post('/api/orders', (req, res) => {
       reqItem.portionIndex < menuItem.prices.length
         ? reqItem.portionIndex
         : 0;
-    const price = menuItem.prices[pIdx];
-    const portionLabel =
+    const applySplitBowl =
+      Boolean(reqItem.splitBowl) && isSplittableSoup(menuItem);
+    const price =
+      menuItem.prices[pIdx] + (applySplitBowl ? SOUP_SPLIT_BOWL_FEE : 0);
+    const basePortionLabel =
       menuItem.prices.length > 1
         ? menuItem.portionLabels?.[pIdx] || (pIdx === 0 ? 'Full' : 'Half')
         : undefined;
+    const portionLabel = applySplitBowl
+      ? basePortionLabel
+        ? `${basePortionLabel} · ${SOUP_SPLIT_LABEL}`
+        : SOUP_SPLIT_LABEL
+      : basePortionLabel;
 
     verifiedItems.push({
       menuItemId: menuItem.id,
       name: menuItem.name,
       price,
       ...(portionLabel ? { portionLabel } : {}),
+      ...(applySplitBowl ? { splitBowl: true } : {}),
       quantity: qty,
     });
   }

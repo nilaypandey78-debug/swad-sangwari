@@ -11,6 +11,11 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type { MenuItem, Order, OrderStatus, OrderType, TableStatus } from '../types.ts';
+import {
+  isSplittableSoup,
+  SOUP_SPLIT_BOWL_FEE,
+  SOUP_SPLIT_LABEL,
+} from '../utils/soupSplit.ts';
 
 interface WaiterOrderPadProps {
   initialTableId?: string | null;
@@ -21,6 +26,7 @@ interface KotItem {
   key: string;
   menuItemId: string;
   portionIndex: number;
+  splitBowl?: boolean;
   name: string;
   price: number;
   portionLabel?: string;
@@ -72,6 +78,7 @@ export function WaiterOrderPad({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('popular');
   const [portionChoices, setPortionChoices] = useState<Record<string, number>>({});
+  const [splitChoices, setSplitChoices] = useState<Record<string, boolean>>({});
   const [kot, setKot] = useState<KotItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -117,19 +124,32 @@ export function WaiterOrderPad({
   }, [items, searchQuery, selectedCategory]);
 
   const getPortionIdx = (item: MenuItem) => portionChoices[item.id] ?? 0;
+  const getSplitChoice = (item: MenuItem) =>
+    isSplittableSoup(item) && Boolean(splitChoices[item.id]);
 
-  const getKotQty = (menuItemId: string, portionIndex: number) =>
-    kot.find((k) => k.key === `${menuItemId}::${portionIndex}`)?.quantity || 0;
+  const getKotKey = (menuItemId: string, portionIndex: number, splitBowl = false) =>
+    splitBowl
+      ? `${menuItemId}::${portionIndex}::split`
+      : `${menuItemId}::${portionIndex}`;
 
-  const addKotItem = (item: MenuItem, portionIndex: number) => {
+  const getKotQty = (menuItemId: string, portionIndex: number, splitBowl = false) =>
+    kot.find((k) => k.key === getKotKey(menuItemId, portionIndex, splitBowl))?.quantity || 0;
+
+  const addKotItem = (item: MenuItem, portionIndex: number, splitBowl = false) => {
     const pIdx =
       portionIndex >= 0 && portionIndex < item.prices.length ? portionIndex : 0;
-    const price = item.prices[pIdx];
-    const portionLabel =
+    const applySplit = Boolean(splitBowl) && isSplittableSoup(item);
+    const price = item.prices[pIdx] + (applySplit ? SOUP_SPLIT_BOWL_FEE : 0);
+    const basePortionLabel =
       item.prices.length > 1
         ? item.portionLabels?.[pIdx] || (pIdx === 0 ? 'Full' : 'Half')
         : undefined;
-    const key = `${item.id}::${pIdx}`;
+    const portionLabel = applySplit
+      ? basePortionLabel
+        ? `${basePortionLabel} · ${SOUP_SPLIT_LABEL}`
+        : SOUP_SPLIT_LABEL
+      : basePortionLabel;
+    const key = getKotKey(item.id, pIdx, applySplit);
 
     setKot((prev) => {
       const existing = prev.find((k) => k.key === key);
@@ -144,12 +164,64 @@ export function WaiterOrderPad({
           key,
           menuItemId: item.id,
           portionIndex: pIdx,
+          ...(applySplit ? { splitBowl: true } : {}),
           name: item.name,
           price,
           ...(portionLabel ? { portionLabel } : {}),
           quantity: 1,
         },
       ];
+    });
+  };
+
+  const toggleKotSplit = (key: string) => {
+    setKot((prev) => {
+      const source = prev.find((k) => k.key === key);
+      if (!source) return prev;
+      const menuItem = items.find((m) => m.id === source.menuItemId);
+      if (menuItem && !isSplittableSoup(menuItem) && !source.splitBowl) return prev;
+      const nextSplit = !source.splitBowl;
+      const nextKey = getKotKey(source.menuItemId, source.portionIndex, nextSplit);
+      const basePrice = menuItem
+        ? menuItem.prices[source.portionIndex] ?? menuItem.prices[0]
+        : Math.max(0, source.price - (source.splitBowl ? SOUP_SPLIT_BOWL_FEE : 0));
+      const nextPrice = basePrice + (nextSplit ? SOUP_SPLIT_BOWL_FEE : 0);
+      const basePortionLabel =
+        menuItem && menuItem.prices.length > 1
+          ? menuItem.portionLabels?.[source.portionIndex] ||
+            (source.portionIndex === 0 ? 'Full' : 'Half')
+          : undefined;
+      const nextPortionLabel = nextSplit
+        ? basePortionLabel
+          ? `${basePortionLabel} · ${SOUP_SPLIT_LABEL}`
+          : SOUP_SPLIT_LABEL
+        : basePortionLabel;
+
+      const existingTarget = prev.find((k) => k.key === nextKey);
+      if (existingTarget) {
+        return prev
+          .filter((k) => k.key !== source.key)
+          .map((k) =>
+            k.key === nextKey
+              ? { ...k, quantity: k.quantity + source.quantity }
+              : k
+          );
+      }
+
+      return prev.map((k) =>
+        k.key === source.key
+          ? {
+              key: nextKey,
+              menuItemId: source.menuItemId,
+              portionIndex: source.portionIndex,
+              ...(nextSplit ? { splitBowl: true } : {}),
+              name: source.name,
+              price: nextPrice,
+              ...(nextPortionLabel ? { portionLabel: nextPortionLabel } : {}),
+              quantity: source.quantity,
+            }
+          : k
+      );
     });
   };
 
@@ -214,6 +286,7 @@ export function WaiterOrderPad({
         items: kot.map((k) => ({
           menuItemId: k.menuItemId,
           portionIndex: k.portionIndex,
+          ...(k.splitBowl ? { splitBowl: true } : {}),
           quantity: k.quantity,
         })),
       });
@@ -405,8 +478,10 @@ export function WaiterOrderPad({
             ) : (
               filteredItems.map((item) => {
                 const pIdx = getPortionIdx(item);
-                const qty = getKotQty(item.id, pIdx);
-                const entryKey = `${item.id}::${pIdx}`;
+                const splitSelected = getSplitChoice(item);
+                const splittableSoup = isSplittableSoup(item);
+                const qty = getKotQty(item.id, pIdx, splitSelected);
+                const entryKey = getKotKey(item.id, pIdx, splitSelected);
                 return (
                   <div
                     key={item.id}
@@ -429,7 +504,7 @@ export function WaiterOrderPad({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                       {item.prices.length > 1 && (
                         <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]">
                           {item.prices.map((price, idx) => (
@@ -456,6 +531,43 @@ export function WaiterOrderPad({
                         </div>
                       )}
 
+                      {splittableSoup && (
+                        <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSplitChoices((prev) => ({
+                                ...prev,
+                                [item.id]: false,
+                              }))
+                            }
+                            className={`rounded px-1.5 py-0.5 font-medium ${
+                              !splitSelected
+                                ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                                : 'text-[var(--muted-foreground)]'
+                            }`}
+                          >
+                            1 Bowl
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSplitChoices((prev) => ({
+                                ...prev,
+                                [item.id]: true,
+                              }))
+                            }
+                            className={`rounded px-1.5 py-0.5 font-medium ${
+                              splitSelected
+                                ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                                : 'text-[var(--muted-foreground)]'
+                            }`}
+                          >
+                            2 Bowls +₹20
+                          </button>
+                        </div>
+                      )}
+
                       {qty > 0 ? (
                         <div className="qty-pill">
                           <button
@@ -470,7 +582,7 @@ export function WaiterOrderPad({
                           </span>
                           <button
                             type="button"
-                            onClick={() => addKotItem(item, pIdx)}
+                            onClick={() => addKotItem(item, pIdx, splitSelected)}
                             aria-label={`Add one more ${item.name}`}
                           >
                             <Plus className="h-3.5 w-3.5" />
@@ -479,7 +591,7 @@ export function WaiterOrderPad({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => addKotItem(item, pIdx)}
+                          onClick={() => addKotItem(item, pIdx, splitSelected)}
                           className="btn-gold-sm min-h-[36px] px-3 text-xs"
                         >
                           <Plus className="h-3.5 w-3.5" />
@@ -548,44 +660,67 @@ export function WaiterOrderPad({
               </div>
             ) : (
               <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-                {kot.map((entry) => (
-                  <div
-                    key={entry.key}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-[var(--foreground)]">
-                        {entry.name}
-                        {entry.portionLabel ? ` (${entry.portionLabel})` : ''}
-                      </p>
-                      <p className="text-[var(--muted-foreground)] tabular-nums">
-                        ₹{entry.price} each
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="qty-pill">
-                        <button
-                          type="button"
-                          onClick={() => setKotQty(entry.key, entry.quantity - 1)}
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="min-w-4 text-center text-xs font-bold tabular-nums">
-                          {entry.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setKotQty(entry.key, entry.quantity + 1)}
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
+                {kot.map((entry) => {
+                  const matchedMenu = items.find((m) => m.id === entry.menuItemId);
+                  const canSplit =
+                    Boolean(entry.splitBowl) ||
+                    (matchedMenu ? isSplittableSoup(matchedMenu) : false);
+                  return (
+                    <div
+                      key={entry.key}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-[var(--foreground)]">
+                          {entry.name}
+                          {entry.portionLabel ? ` (${entry.portionLabel})` : ''}
+                        </p>
+                        <p className="text-[var(--muted-foreground)] tabular-nums">
+                          ₹{entry.price} each
+                        </p>
+                        {canSplit && (
+                          <button
+                            type="button"
+                            onClick={() => toggleKotSplit(entry.key)}
+                            className={`mt-1 inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                              entry.splitBowl
+                                ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
+                                : 'border-[var(--border)] text-[var(--muted-foreground)] hover:border-[var(--primary)]/50'
+                            }`}
+                          >
+                            {entry.splitBowl
+                              ? '✓ 2 Bowls (1/2 · +₹20)'
+                              : '+ Divide 2 Bowls (+₹20)'}
+                          </button>
+                        )}
                       </div>
-                      <span className="w-12 text-right font-semibold text-[var(--primary)] tabular-nums">
-                        ₹{entry.price * entry.quantity}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="qty-pill">
+                          <button
+                            type="button"
+                            onClick={() => setKotQty(entry.key, entry.quantity - 1)}
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="min-w-4 text-center text-xs font-bold tabular-nums">
+                            {entry.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setKotQty(entry.key, entry.quantity + 1)
+                            }
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <span className="w-12 text-right font-semibold text-[var(--primary)] tabular-nums">
+                          ₹{entry.price * entry.quantity}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

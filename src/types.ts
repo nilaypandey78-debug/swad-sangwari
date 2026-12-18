@@ -58,6 +58,7 @@ export interface OrderItem {
   name: string;
   price: number;
   portionLabel?: string;
+  splitBowl?: boolean;
   quantity: number;
 }
 
@@ -157,11 +158,12 @@ export interface RestaurantState {
 }
 
 export interface CartEntry {
-  key: string; // `${menuItemId}::${portionIndex}`
+  key: string; // `${menuItemId}::${portionIndex}` or `${menuItemId}::${portionIndex}::split`
   menuItemId: string;
   name: string;
   price: number;
   portionLabel?: string;
+  splitBowl?: boolean;
   quantity: number;
 }
 
