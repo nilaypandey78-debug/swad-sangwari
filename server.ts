@@ -725,6 +725,22 @@ app.post('/api/orders', (req, res) => {
     }
   }
 
+  const outOfStockItems: MenuItem[] = [];
+  for (const reqItem of requestedItems) {
+    const m = state.items.find((i) => i.id === reqItem.menuItemId);
+    if (m && !m.available) {
+      outOfStockItems.push(m);
+    }
+  }
+  if (outOfStockItems.length > 0) {
+    const names = outOfStockItems.map((m) => `"${m.name}"`).join(', ');
+    res.status(400).json({
+      error: `${names} ${outOfStockItems.length === 1 ? 'is' : 'are'} currently out of stock.`,
+      outOfStockIds: outOfStockItems.map((m) => m.id),
+    });
+    return;
+  }
+
   const verifiedItems: OrderItem[] = [];
   for (const reqItem of requestedItems) {
     const qty = Math.max(1, Math.min(99, Math.floor(Number(reqItem.quantity) || 1)));
@@ -1210,6 +1226,41 @@ app.patch('/api/menu/:id', (req, res) => {
   saveState(state);
   broadcast({ type: 'item:updated', payload: item });
   res.json(item);
+});
+
+// Bulk update stock availability (by category, explicit IDs, or restore all)
+app.post('/api/menu/bulk-stock', (req, res) => {
+  if (!requireStaffToken(req, res)) return;
+  const { available, categoryId, ids } = req.body as {
+    available?: boolean;
+    categoryId?: string;
+    ids?: string[];
+  };
+  if (typeof available !== 'boolean') {
+    res.status(400).json({ error: 'Boolean "available" flag is required.' });
+    return;
+  }
+
+  let updatedCount = 0;
+  const idSet = Array.isArray(ids) ? new Set(ids) : null;
+  for (const item of state.items) {
+    const matches = idSet
+      ? idSet.has(item.id)
+      : categoryId && categoryId !== 'all'
+        ? item.categoryId === categoryId
+        : true;
+    if (matches && item.available !== available) {
+      item.available = available;
+      updatedCount += 1;
+    }
+  }
+
+  if (updatedCount > 0) {
+    saveState(state);
+    broadcast({ type: 'items:changed', payload: state.items });
+  }
+
+  res.json({ ok: true, updatedCount, items: state.items });
 });
 
 // Delete menu item

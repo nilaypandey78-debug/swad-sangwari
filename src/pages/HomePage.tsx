@@ -639,7 +639,9 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   delay: Math.min(idx * 0.05, 0.25),
                   ease: [0.16, 1, 0.3, 1],
                 }}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-all duration-300 hover:-translate-y-1 hover:border-[var(--primary)]/45 hover:shadow-[var(--shadow-card)]"
+                className={`group flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-all duration-300 hover:-translate-y-1 hover:border-[var(--primary)]/45 hover:shadow-[var(--shadow-card)] ${
+                  !item.available ? 'opacity-75' : ''
+                }`}
               >
                 <DishMedia
                   dishId={item.id}

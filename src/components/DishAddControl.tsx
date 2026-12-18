@@ -17,8 +17,8 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
 
   if (!item.available) {
     return (
-      <span className="text-xs font-medium text-[var(--muted-foreground)] whitespace-nowrap shrink-0">
-        Out of stock
+      <span className="inline-flex items-center rounded-lg border border-rose-500/40 bg-rose-950/30 px-2.5 py-1 text-xs font-semibold text-rose-300 whitespace-nowrap shrink-0">
+        Out of Stock
       </span>
     );
   }

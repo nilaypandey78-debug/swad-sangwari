@@ -176,6 +176,7 @@ export type WsServerMessage =
   | { type: 'item:created'; payload: MenuItem }
   | { type: 'item:updated'; payload: MenuItem }
   | { type: 'item:deleted'; payload: { id: string } }
+  | { type: 'items:changed'; payload: MenuItem[] }
   | { type: 'hotel:policy'; payload: HotelPublicPolicy }
   | { type: 'hotel:blocked'; payload: BlockedOrderAttempt }
   | { type: 'games:leaderboard'; payload: GamesLeaderboardState }

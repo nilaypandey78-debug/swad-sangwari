@@ -85,6 +85,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
     items,
     setCartQty,
     toggleCartSoupSplit,
+    removeUnavailableFromCart,
     clearCart,
     tables,
     activeTable,
@@ -170,9 +171,20 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
       (activeTable && o.tableId === activeTable.id && o.status !== 'cancelled')
   );
 
+  const unavailableCartItems = cart.filter((e) => {
+    const matched = items.find((m) => m.id === e.menuItemId);
+    return Boolean(matched && !matched.available);
+  });
+  const hasUnavailableItems = unavailableCartItems.length > 0;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if (hasUnavailableItems) {
+      setErrorMsg('Remove out-of-stock dishes from your cart before placing the order.');
+      return;
+    }
 
     if (orderType === 'takeaway' || orderType === 'delivery') {
       if (!customerName.trim() || customerName.trim().length < 2) {
@@ -611,26 +623,59 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       </button>
                     </div>
 
+                    {hasUnavailableItems && (
+                      <div className="rounded-xl border border-rose-500/45 bg-rose-950/30 p-3 space-y-2">
+                        <p className="text-xs font-semibold text-rose-200">
+                          {unavailableCartItems.length === 1
+                            ? `${unavailableCartItems[0].name} just went Out of Stock.`
+                            : `${unavailableCartItems.length} dishes in your cart are currently Out of Stock.`}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={removeUnavailableFromCart}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-900/40 px-2.5 py-1 text-xs font-semibold text-rose-100 hover:bg-rose-800/60 transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Remove Unavailable Items</span>
+                        </button>
+                      </div>
+                    )}
+
                     {cart.map((entry) => {
                       const matchedMenu = items.find(
                         (m) => m.id === entry.menuItemId
                       );
+                      const isUnavailable = Boolean(matchedMenu && !matchedMenu.available);
                       const canSplitSoup =
-                        Boolean(entry.splitBowl) ||
-                        (matchedMenu ? isSplittableSoup(matchedMenu) : false);
+                        !isUnavailable &&
+                        (Boolean(entry.splitBowl) ||
+                          (matchedMenu ? isSplittableSoup(matchedMenu) : false));
                       return (
                         <div
                           key={entry.key}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"
+                          className={`flex items-center justify-between gap-3 rounded-xl border bg-[var(--background)] p-3 ${
+                            isUnavailable
+                              ? 'border-rose-500/45 opacity-80'
+                              : 'border-[var(--border)]'
+                          }`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
                               <span className="veg-mark" aria-hidden="true">
                                 <span />
                               </span>
-                              <p className="truncate text-sm font-semibold">
+                              <p
+                                className={`truncate text-sm font-semibold ${
+                                  isUnavailable ? 'line-through text-[var(--muted-foreground)]' : ''
+                                }`}
+                              >
                                 {entry.name}
                               </p>
+                              {isUnavailable && (
+                                <span className="shrink-0 rounded border border-rose-500/40 bg-rose-950/40 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                                  Out of Stock
+                                </span>
+                              )}
                             </div>
                             <p className="mt-0.5 text-xs text-[var(--muted-foreground)] tabular-nums">
                               {entry.portionLabel ? `${entry.portionLabel} · ` : ''}₹
@@ -671,8 +716,10 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                               </span>
                               <button
                                 type="button"
+                                disabled={isUnavailable}
                                 onClick={() => setCartQty(entry.key, entry.quantity + 1)}
                                 aria-label={`Increase ${entry.name}`}
+                                className="disabled:opacity-35 disabled:cursor-not-allowed"
                               >
                                 <Plus className="h-3.5 w-3.5" />
                               </button>
@@ -1027,8 +1074,8 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
 
                       <button
                         type="submit"
-                        disabled={submitting}
-                        className="btn-gold w-full"
+                        disabled={submitting || hasUnavailableItems}
+                        className="btn-gold w-full disabled:opacity-50"
                       >
                         <ChefHat className="h-4 w-4" />
                         <span>

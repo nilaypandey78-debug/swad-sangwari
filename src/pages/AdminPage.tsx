@@ -30,7 +30,12 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { downloadTableQrPng, QrCodeGraphic } from '../components/QrCodeGraphic.tsx';
+import {
+  downloadAllTablesQrSheetPng,
+  downloadPrintableTableCardPng,
+  downloadTableQrPng,
+  QrCodeGraphic,
+} from '../components/QrCodeGraphic.tsx';
 import { WaiterOrderPad } from '../components/WaiterOrderPad.tsx';
 import { STAFF_TOKEN_KEY, useRestaurant } from '../context/RestaurantContext.tsx';
 import type {
@@ -152,6 +157,7 @@ export function AdminPage({
     deleteTable,
     createMenuItem,
     updateMenuItem,
+    bulkUpdateStock,
     deleteMenuItem,
     latestBlockedAttempt,
     reviews,
@@ -274,12 +280,16 @@ export function AdminPage({
   const [newTableLabel, setNewTableLabel] = useState('');
   const [newTableSeats, setNewTableSeats] = useState('4');
   const [newTableZone, setNewTableZone] = useState('Main Hall');
-  const [printAllQrs, setPrintAllQrs] = useState(false);
+  const [printTableScope, setPrintTableScope] = useState<'all' | string | null>(
+    null
+  );
+  const [qrDownloadingId, setQrDownloadingId] = useState<string | null>(null);
 
   // Menu manager state
   const [menuSearch, setMenuSearch] = useState('');
   const [menuCatFilter, setMenuCatFilter] = useState('all');
   const [menuStockFilter, setMenuStockFilter] = useState<'all' | 'in' | 'out'>('all');
+  const [stockBusy, setStockBusy] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [showAddDish, setShowAddDish] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -337,6 +347,24 @@ export function AdminPage({
       );
     });
   }, [orders, orderStatusFilter, orderTypeFilter, orderSourceFilter, orderSearch]);
+
+  const outOfStockItems = useMemo(
+    () => items.filter((item) => !item.available),
+    [items]
+  );
+
+  const handleBulkStock = async (opts: {
+    available: boolean;
+    categoryId?: string;
+    ids?: string[];
+  }) => {
+    setStockBusy(true);
+    try {
+      await bulkUpdateStock(opts);
+    } finally {
+      setStockBusy(false);
+    }
+  };
 
   const filteredMenuItems = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
@@ -445,17 +473,58 @@ export function AdminPage({
     setShowAddTable(false);
   };
 
-  const handlePrintAllQrs = () => {
-    setPrintAllQrs(true);
+  const handlePrintQrs = (scope: 'all' | string = 'all') => {
+    setPrintTableScope(scope);
     setTimeout(() => {
       window.print();
     }, 250);
   };
 
+  const handleDownloadPrintableCard = async (table: TableInfo) => {
+    setQrDownloadingId(table.id);
+    try {
+      await downloadPrintableTableCardPng({
+        url: getTableQrUrl(table.id),
+        tableId: table.id,
+        tableLabel: table.label,
+        zone: table.zone,
+        capacity: table.capacity,
+        diningCode: guardState?.hotelDiningCode,
+      });
+    } finally {
+      setQrDownloadingId(null);
+    }
+  };
+
+  const handleDownloadAllPrintableSheet = async () => {
+    setQrDownloadingId('all');
+    try {
+      await downloadAllTablesQrSheetPng(
+        tables.map((t) => ({
+          url: getTableQrUrl(t.id),
+          tableId: t.id,
+          tableLabel: t.label,
+          zone: t.zone,
+          capacity: t.capacity,
+          diningCode: guardState?.hotelDiningCode,
+        }))
+      );
+    } finally {
+      setQrDownloadingId(null);
+    }
+  };
+
+  const tablesToPrint =
+    printTableScope === 'all'
+      ? tables
+      : printTableScope
+        ? tables.filter((t) => t.id === printTableScope)
+        : [];
+
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       {/* Print-Only Table Tent QR Sheet */}
-      {printAllQrs && (
+      {printTableScope && tablesToPrint.length > 0 && (
         <div className="hidden print:block p-6 bg-white text-black">
           <div className="mb-6 flex items-center justify-between border-b border-stone-300 pb-3">
             <div>
@@ -467,8 +536,14 @@ export function AdminPage({
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-6">
-            {tables.map((t) => (
+          <div
+            className={`grid gap-6 ${
+              tablesToPrint.length === 1
+                ? 'mx-auto max-w-md grid-cols-1'
+                : 'grid-cols-2'
+            }`}
+          >
+            {tablesToPrint.map((t) => (
               <div
                 key={t.id}
                 className="flex flex-col items-center rounded-2xl border-2 border-stone-800 p-6 text-center break-inside-avoid"
@@ -1058,7 +1133,20 @@ export function AdminPage({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handlePrintAllQrs}
+                    disabled={qrDownloadingId === 'all' || tables.length === 0}
+                    onClick={() => void handleDownloadAllPrintableSheet()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--primary)]/45 bg-[var(--card)] px-3.5 py-2 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors disabled:opacity-50"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>
+                      {qrDownloadingId === 'all'
+                        ? 'Preparing A4 Sheet…'
+                        : 'Download Printable QR Sheet'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintQrs('all')}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-xs font-semibold hover:border-[var(--primary)]"
                   >
                     <Printer className="h-4 w-4 text-[var(--primary)]" />
@@ -1158,6 +1246,16 @@ export function AdminPage({
                             <QrCode className="h-3.5 w-3.5" />
                             <span>QR</span>
                           </button>
+                          <button
+                            type="button"
+                            disabled={qrDownloadingId === table.id}
+                            onClick={() => void handleDownloadPrintableCard(table)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs text-[var(--primary)] hover:border-[var(--primary)] disabled:opacity-50"
+                            title="Download printable table tent card (PNG)"
+                            aria-label={`Download printable QR card for ${table.label}`}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
                           <a
                             href={getTableQrUrl(table.id)}
                             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)]"
@@ -1244,20 +1342,131 @@ export function AdminPage({
                     }
                     className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)]"
                   >
-                    <option value="all">All Stock States</option>
-                    <option value="in">In Stock</option>
-                    <option value="out">Out of Stock</option>
+                    <option value="all">All Stock States ({items.length})</option>
+                    <option value="in">
+                      In Stock ({items.length - outOfStockItems.length})
+                    </option>
+                    <option value="out">Out of Stock ({outOfStockItems.length})</option>
                   </select>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={openAddDishModal}
-                  className="btn-gold-sm"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Add New Dish</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {menuCatFilter !== 'all' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={stockBusy}
+                        onClick={() =>
+                          void handleBulkStock({
+                            available: false,
+                            categoryId: menuCatFilter,
+                          })
+                        }
+                        className="rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-900/40 transition-colors disabled:opacity-50"
+                      >
+                        Mark Category Out
+                      </button>
+                      <button
+                        type="button"
+                        disabled={stockBusy}
+                        onClick={() =>
+                          void handleBulkStock({
+                            available: true,
+                            categoryId: menuCatFilter,
+                          })
+                        }
+                        className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-900/40 transition-colors disabled:opacity-50"
+                      >
+                        Restock Category
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openAddDishModal}
+                    className="btn-gold-sm"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Add New Dish</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Out-of-Stock Live Inventory Strip */}
+              <div
+                className={`rounded-2xl border p-4 space-y-3 ${
+                  outOfStockItems.length > 0
+                    ? 'border-rose-500/35 bg-rose-950/15'
+                    : 'border-emerald-500/30 bg-emerald-950/10'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <span className="font-semibold text-[var(--foreground)]">
+                      Live Stock Status:
+                    </span>
+                    <span className="rounded-md border border-emerald-500/35 bg-emerald-950/30 px-2 py-0.5 font-semibold text-emerald-300 tabular-nums">
+                      {items.length - outOfStockItems.length} In Stock
+                    </span>
+                    <span
+                      className={`rounded-md border px-2 py-0.5 font-semibold tabular-nums ${
+                        outOfStockItems.length > 0
+                          ? 'border-rose-500/40 bg-rose-950/40 text-rose-300'
+                          : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]'
+                      }`}
+                    >
+                      {outOfStockItems.length} Out of Stock
+                    </span>
+                  </div>
+
+                  {outOfStockItems.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={stockBusy}
+                      onClick={() => void handleBulkStock({ available: true })}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Restock All ({outOfStockItems.length})</span>
+                    </button>
+                  )}
+                </div>
+
+                {outOfStockItems.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-rose-200/80 mr-1">
+                      Tap to restock:
+                    </span>
+                    {outOfStockItems.slice(0, 12).map((soldOut) => (
+                      <button
+                        key={soldOut.id}
+                        type="button"
+                        onClick={() =>
+                          void updateMenuItem(soldOut.id, { available: true })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-[var(--background)] px-2.5 py-1 text-xs font-medium text-rose-200 hover:border-emerald-400/60 hover:text-emerald-300 transition-colors"
+                      >
+                        <span className="truncate max-w-[160px]">{soldOut.name}</span>
+                        <span className="text-[10px] text-emerald-400 font-semibold">
+                          + Restock
+                        </span>
+                      </button>
+                    ))}
+                    {outOfStockItems.length > 12 && (
+                      <button
+                        type="button"
+                        onClick={() => setMenuStockFilter('out')}
+                        className="text-xs font-semibold text-[var(--primary)] underline px-1.5"
+                      >
+                        +{outOfStockItems.length - 12} more
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-emerald-300/90">
+                    All {items.length} menu dishes are currently In Stock across Dine-In, Waiter Pad, and Online Ordering.
+                  </p>
+                )}
               </div>
 
               <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
@@ -1278,10 +1487,18 @@ export function AdminPage({
                     {filteredMenuItems.map((item) => (
                       <tr
                         key={item.id}
-                        className="hover:bg-[var(--background)]/50 transition-colors"
+                        className={`hover:bg-[var(--background)]/50 transition-colors ${
+                          !item.available ? 'bg-rose-950/10' : ''
+                        }`}
                       >
                         <td className="px-4 py-3">
-                          <p className="font-medium text-[var(--foreground)]">
+                          <p
+                            className={`font-medium ${
+                              !item.available
+                                ? 'line-through opacity-65 text-[var(--muted-foreground)]'
+                                : 'text-[var(--foreground)]'
+                            }`}
+                          >
                             {item.name}
                           </p>
                           {item.description && (
@@ -1803,38 +2020,63 @@ export function AdminPage({
               {getTableQrUrl(qrModalTable.id)}
             </p>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => handleCopyUrl(getTableQrUrl(qrModalTable.id))}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-xs font-semibold hover:border-[var(--primary)]"
+                disabled={qrDownloadingId === qrModalTable.id}
+                onClick={() => void handleDownloadPrintableCard(qrModalTable)}
+                className="btn-gold w-full disabled:opacity-50"
               >
-                {copiedUrl ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy Link</span>
-                  </>
-                )}
+                <Download className="h-4 w-4" />
+                <span>
+                  {qrDownloadingId === qrModalTable.id
+                    ? 'Rendering Print Card…'
+                    : 'Download Printable Card (PNG)'}
+                </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  downloadTableQrPng(
-                    getTableQrUrl(qrModalTable.id),
-                    `swad-sangwari-${qrModalTable.id}.png`
-                  )
-                }
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-xs font-semibold hover:border-[var(--primary)]"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Download PNG</span>
-              </button>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePrintQrs(qrModalTable.id)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2.5 text-xs font-semibold hover:border-[var(--primary)]"
+                >
+                  <Printer className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  <span>Print</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadTableQrPng(
+                      getTableQrUrl(qrModalTable.id),
+                      `swad-sangwari-${qrModalTable.id}-qr-only.png`
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2.5 text-xs font-semibold hover:border-[var(--primary)]"
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  <span>Raw QR</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyUrl(getTableQrUrl(qrModalTable.id))}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-2.5 text-xs font-semibold hover:border-[var(--primary)]"
+                >
+                  {copiedUrl ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Link</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {guardState && (
@@ -1846,9 +2088,9 @@ export function AdminPage({
             <a
               href={getTableQrUrl(qrModalTable.id)}
               onClick={() => setQrModalTable(null)}
-              className="btn-gold w-full"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-2.5 text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)] transition-colors"
             >
-              <ExternalLink className="h-4 w-4" />
+              <ExternalLink className="h-3.5 w-3.5" />
               <span>Open Verified Table Menu</span>
             </a>
           </div>

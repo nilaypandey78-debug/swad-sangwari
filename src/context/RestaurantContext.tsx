@@ -99,6 +99,7 @@ interface RestaurantContextValue {
   addToCart: (item: MenuItem, portionIndex?: number, splitBowl?: boolean) => void;
   setCartQty: (key: string, quantity: number) => void;
   toggleCartSoupSplit: (key: string) => void;
+  removeUnavailableFromCart: () => void;
   getCartQty: (menuItemId: string, portionIndex?: number, splitBowl?: boolean) => number;
   clearCart: () => void;
   placeOrder: (input: PlaceOrderInput) => Promise<Order>;
@@ -120,6 +121,11 @@ interface RestaurantContextValue {
     popular?: boolean;
   }) => Promise<MenuItem>;
   updateMenuItem: (id: string, patch: Partial<MenuItem>) => Promise<MenuItem>;
+  bulkUpdateStock: (input: {
+    available: boolean;
+    categoryId?: string;
+    ids?: string[];
+  }) => Promise<number>;
   deleteMenuItem: (id: string) => Promise<void>;
   leaderboard: GamesLeaderboardState;
   reviews: GuestReview[];
@@ -516,6 +522,10 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
           setItems((prev) => prev.filter((i) => i.id !== id));
           break;
         }
+        case 'items:changed': {
+          setItems(msg.payload);
+          break;
+        }
         case 'hotel:policy': {
           setHotelPolicy(msg.payload);
           break;
@@ -670,15 +680,34 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     []
   );
 
-  const setCartQty = useCallback((key: string, quantity: number) => {
-    if (quantity <= 0) {
-      setCart((prev) => prev.filter((e) => e.key !== key));
-      return;
-    }
+  const setCartQty = useCallback(
+    (key: string, quantity: number) => {
+      if (quantity <= 0) {
+        setCart((prev) => prev.filter((e) => e.key !== key));
+        return;
+      }
+      setCart((prev) =>
+        prev.map((e) => {
+          if (e.key !== key) return e;
+          if (quantity > e.quantity) {
+            const matched = items.find((m) => m.id === e.menuItemId);
+            if (matched && !matched.available) return e;
+          }
+          return { ...e, quantity };
+        })
+      );
+    },
+    [items]
+  );
+
+  const removeUnavailableFromCart = useCallback(() => {
     setCart((prev) =>
-      prev.map((e) => (e.key === key ? { ...e, quantity } : e))
+      prev.filter((entry) => {
+        const matched = items.find((m) => m.id === entry.menuItemId);
+        return !matched || matched.available;
+      })
     );
-  }, []);
+  }, [items]);
 
   const toggleCartSoupSplit = useCallback(
     (key: string) => {
@@ -978,6 +1007,27 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     []
   );
 
+  const bulkUpdateStock = useCallback(
+    async (input: { available: boolean; categoryId?: string; ids?: string[] }) => {
+      const res = await fetch('/api/menu/bulk-stock', {
+        method: 'POST',
+        headers: getStaffHeaders(),
+        body: JSON.stringify(input),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        updatedCount?: number;
+        items?: MenuItem[];
+      };
+      if (!res.ok) throw new Error(json.error || 'Failed to update stock');
+      if (Array.isArray(json.items)) {
+        setItems(json.items);
+      }
+      return json.updatedCount || 0;
+    },
+    []
+  );
+
   const deleteMenuItem = useCallback(async (id: string) => {
     const res = await fetch(`/api/menu/${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -1128,6 +1178,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     addToCart,
     setCartQty,
     toggleCartSoupSplit,
+    removeUnavailableFromCart,
     getCartQty,
     clearCart,
     placeOrder,
@@ -1139,6 +1190,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     deleteTable,
     createMenuItem,
     updateMenuItem,
+    bulkUpdateStock,
     deleteMenuItem,
     leaderboard,
     reviews,

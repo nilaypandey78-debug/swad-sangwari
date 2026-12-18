@@ -105,6 +105,11 @@ export function MenuPage({
     [filteredCategories]
   );
 
+  const outOfStockCount = useMemo(
+    () => items.filter((i) => !i.available).length,
+    [items]
+  );
+
   const liveTableOrders = useMemo(() => {
     return orders.filter((o) => {
       if (o.status === 'cancelled') return false;
@@ -331,7 +336,10 @@ export function MenuPage({
                 onChange={(e) => setHideOutOfStock(e.target.checked)}
                 className="h-4 w-4 accent-[var(--primary)] rounded"
               />
-              <span>In stock only</span>
+              <span>
+                In stock only
+                {outOfStockCount > 0 ? ` (${outOfStockCount} out of stock)` : ''}
+              </span>
             </label>
 
             <button
@@ -452,8 +460,10 @@ export function MenuPage({
                         delay: (idx % 2) * 0.04,
                         ease: [0.16, 1, 0.3, 1],
                       }}
-                      className={`flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5 transition-colors ${
-                        !item.available ? 'opacity-60' : 'hover:border-[var(--primary)]/40'
+                      className={`flex items-center justify-between gap-4 rounded-xl border bg-[var(--card)] px-4 py-3.5 transition-colors ${
+                        !item.available
+                          ? 'border-rose-500/25 opacity-65'
+                          : 'border-[var(--border)] hover:border-[var(--primary)]/40'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -461,7 +471,13 @@ export function MenuPage({
                           <span className="veg-mark" aria-hidden="true">
                             <span />
                           </span>
-                          <h3 className="truncate font-medium text-[var(--foreground)]">
+                          <h3
+                            className={`truncate font-medium ${
+                              !item.available
+                                ? 'line-through text-[var(--muted-foreground)]'
+                                : 'text-[var(--foreground)]'
+                            }`}
+                          >
                             {item.name}
                           </h3>
                         </div>
