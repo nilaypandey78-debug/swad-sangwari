@@ -140,6 +140,23 @@ function StaffPortalShell() {
     }
     if (tok === 'static-preview') {
       setIsDefaultPin(getStaticPreviewPin() === '1234');
+      fetch(withBase('/api/health'), {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      })
+        .then(async (res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && ct.includes('application/json')) {
+            const data = (await res.json()) as { ok?: boolean };
+            if (data.ok) {
+              // Live server is available — require fresh PIN unlock so writes get a real staff token
+              lockPortal();
+            }
+          }
+        })
+        .catch(() => {
+          // True static host — keep local preview session active
+        });
       return;
     }
     fetch(withBase('/api/staff/session'), {

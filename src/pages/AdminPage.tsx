@@ -290,6 +290,10 @@ export function AdminPage({
   const [menuCatFilter, setMenuCatFilter] = useState('all');
   const [menuStockFilter, setMenuStockFilter] = useState<'all' | 'in' | 'out'>('all');
   const [stockBusy, setStockBusy] = useState(false);
+  const [stockUpdatingId, setStockUpdatingId] = useState<string | null>(null);
+  const [stockError, setStockError] = useState('');
+  const [stockAuthExpired, setStockAuthExpired] = useState(false);
+  const [stockNotice, setStockNotice] = useState('');
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [showAddDish, setShowAddDish] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -353,14 +357,59 @@ export function AdminPage({
     [items]
   );
 
+  const handleToggleItemStock = async (item: MenuItem, nextAvailable: boolean) => {
+    setStockUpdatingId(item.id);
+    setStockError('');
+    setStockAuthExpired(false);
+    setStockNotice('');
+    try {
+      await updateMenuItem(item.id, { available: nextAvailable });
+      setStockNotice(
+        `${item.name} marked ${nextAvailable ? 'In Stock' : 'Out of Stock'}.`
+      );
+      window.setTimeout(() => setStockNotice(''), 2500);
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401) {
+        setStockAuthExpired(true);
+      }
+      setStockError(
+        err instanceof Error
+          ? err.message
+          : 'Could not update stock status. Please try again.'
+      );
+    } finally {
+      setStockUpdatingId(null);
+    }
+  };
+
   const handleBulkStock = async (opts: {
     available: boolean;
     categoryId?: string;
     ids?: string[];
   }) => {
     setStockBusy(true);
+    setStockError('');
+    setStockAuthExpired(false);
+    setStockNotice('');
     try {
-      await bulkUpdateStock(opts);
+      const count = await bulkUpdateStock(opts);
+      setStockNotice(
+        count > 0
+          ? `${count} dish${count === 1 ? '' : 'es'} marked ${opts.available ? 'In Stock' : 'Out of Stock'}.`
+          : `All matching dishes are already ${opts.available ? 'In Stock' : 'Out of Stock'}.`
+      );
+      window.setTimeout(() => setStockNotice(''), 2500);
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401) {
+        setStockAuthExpired(true);
+      }
+      setStockError(
+        err instanceof Error
+          ? err.message
+          : 'Could not update stock status. Please try again.'
+      );
     } finally {
       setStockBusy(false);
     }
@@ -1441,14 +1490,13 @@ export function AdminPage({
                       <button
                         key={soldOut.id}
                         type="button"
-                        onClick={() =>
-                          void updateMenuItem(soldOut.id, { available: true })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-[var(--background)] px-2.5 py-1 text-xs font-medium text-rose-200 hover:border-emerald-400/60 hover:text-emerald-300 transition-colors"
+                        disabled={stockBusy || stockUpdatingId === soldOut.id}
+                        onClick={() => void handleToggleItemStock(soldOut, true)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-500/40 bg-[var(--background)] px-2.5 py-1 text-xs font-medium text-rose-200 hover:border-emerald-400/60 hover:text-emerald-300 transition-colors disabled:opacity-50 touch-manipulation"
                       >
                         <span className="truncate max-w-[160px]">{soldOut.name}</span>
                         <span className="text-[10px] text-emerald-400 font-semibold">
-                          + Restock
+                          {stockUpdatingId === soldOut.id ? 'Saving…' : '+ Restock'}
                         </span>
                       </button>
                     ))}
@@ -1466,6 +1514,31 @@ export function AdminPage({
                   <p className="text-xs text-emerald-300/90">
                     All {items.length} menu dishes are currently In Stock across Dine-In, Waiter Pad, and Online Ordering.
                   </p>
+                )}
+
+                {stockError && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/50 bg-rose-950/45 px-3.5 py-2.5 text-xs text-rose-200">
+                    <span className="inline-flex items-center gap-2">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                      <span>{stockError}</span>
+                    </span>
+                    {stockAuthExpired && onLock && (
+                      <button
+                        type="button"
+                        onClick={onLock}
+                        className="rounded-lg border border-rose-300/60 bg-rose-900/50 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-800/70"
+                      >
+                        Unlock with PIN
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {stockNotice && !stockError && (
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-3.5 py-2 text-xs text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <span>{stockNotice}</span>
+                  </div>
                 )}
               </div>
 
@@ -1535,16 +1608,23 @@ export function AdminPage({
                         <td className="px-4 py-3 text-center">
                           <button
                             type="button"
+                            disabled={stockBusy || stockUpdatingId === item.id}
                             onClick={() =>
-                              updateMenuItem(item.id, { available: !item.available })
+                              void handleToggleItemStock(item, !item.available)
                             }
-                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            aria-pressed={!item.available}
+                            aria-label={`${item.name} is ${item.available ? 'In Stock' : 'Out of Stock'}. Tap to toggle.`}
+                            className={`inline-flex min-h-[36px] min-w-[104px] items-center justify-center rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all whitespace-nowrap touch-manipulation active:scale-95 disabled:opacity-60 ${
                               item.available
-                                ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                                : 'border-rose-500/40 bg-rose-950/30 text-rose-300'
+                                ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300 hover:border-rose-500/50 hover:text-rose-200'
+                                : 'border-rose-500/40 bg-rose-950/30 text-rose-300 hover:border-emerald-500/50 hover:text-emerald-200'
                             }`}
                           >
-                            {item.available ? 'In Stock' : 'Out of Stock'}
+                            {stockUpdatingId === item.id
+                              ? 'Saving…'
+                              : item.available
+                                ? 'In Stock'
+                                : 'Out of Stock'}
                           </button>
                         </td>
                         <td className="px-4 py-3 text-right">

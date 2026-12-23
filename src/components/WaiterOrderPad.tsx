@@ -20,6 +20,7 @@ import {
 interface WaiterOrderPadProps {
   initialTableId?: string | null;
   onOrderPlaced?: (order: Order) => void;
+  onLock?: () => void;
 }
 
 interface KotItem {
@@ -57,6 +58,7 @@ const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
 export function WaiterOrderPad({
   initialTableId,
   onOrderPlaced,
+  onLock,
 }: WaiterOrderPadProps) {
   const {
     categories,
@@ -91,6 +93,30 @@ export function WaiterOrderPad({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [lastSubmitted, setLastSubmitted] = useState<Order | null>(null);
+  const [stockUpdatingId, setStockUpdatingId] = useState<string | null>(null);
+  const [stockError, setStockError] = useState('');
+  const [stockAuthExpired, setStockAuthExpired] = useState(false);
+
+  const handleToggleStock = async (item: MenuItem) => {
+    setStockUpdatingId(item.id);
+    setStockError('');
+    setStockAuthExpired(false);
+    try {
+      await updateMenuItem(item.id, { available: !item.available });
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401) {
+        setStockAuthExpired(true);
+      }
+      setStockError(
+        err instanceof Error
+          ? err.message
+          : 'Could not update stock status. Please try again.'
+      );
+    } finally {
+      setStockUpdatingId(null);
+    }
+  };
 
   useEffect(() => {
     if (initialTableId) {
@@ -515,6 +541,21 @@ export function WaiterOrderPad({
             ))}
           </div>
 
+          {stockError && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/45 bg-rose-950/35 px-3.5 py-2.5 text-xs text-rose-200">
+              <span>{stockError}</span>
+              {stockAuthExpired && onLock && (
+                <button
+                  type="button"
+                  onClick={onLock}
+                  className="rounded-lg border border-rose-300/60 bg-rose-900/50 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-800/70"
+                >
+                  Unlock with PIN
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="max-h-[540px] space-y-2 overflow-y-auto pr-1">
             {filteredItems.length === 0 ? (
               <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-8 text-center text-sm text-[var(--muted-foreground)]">
@@ -567,21 +608,24 @@ export function WaiterOrderPad({
                     <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() =>
-                          void updateMenuItem(item.id, { available: !item.available })
-                        }
+                        disabled={stockUpdatingId === item.id}
+                        onClick={() => void handleToggleStock(item)}
                         title={
                           item.available
                             ? `Mark ${item.name} Out of Stock`
                             : `Restock ${item.name}`
                         }
-                        className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all whitespace-nowrap touch-manipulation active:scale-95 disabled:opacity-55 ${
                           item.available
                             ? 'border-[var(--border)] text-[var(--muted-foreground)] hover:border-rose-500/50 hover:text-rose-300'
                             : 'border-emerald-500/45 bg-emerald-950/35 text-emerald-300 hover:bg-emerald-900/50'
                         }`}
                       >
-                        {item.available ? 'Mark Out' : 'Restock'}
+                        {stockUpdatingId === item.id
+                          ? 'Saving…'
+                          : item.available
+                            ? 'Mark Out'
+                            : 'Restock'}
                       </button>
 
                       {item.available && (

@@ -17,6 +17,7 @@ import {
   SOUP_SPLIT_BOWL_FEE,
   SOUP_SPLIT_LABEL,
 } from '../utils/soupSplit.ts';
+import { getBasePrefix } from '../utils/staffAuth.ts';
 import type {
   BlockedOrderAttempt,
   CartEntry,
@@ -153,7 +154,36 @@ const RestaurantContext = createContext<RestaurantContextValue | null>(null);
 const CART_STORAGE_KEY = 'swad_sangwari_cart_v1';
 const TRACKED_ORDERS_KEY = 'swad_sangwari_tracked_orders_v1';
 const HOTEL_PROOF_KEY = 'swad_sangwari_hotel_proof_v1';
+const LOCAL_STOCK_OVERRIDES_KEY = 'swad_local_stock_overrides_v1';
 export const STAFF_TOKEN_KEY = 'swad_staff_token';
+
+function apiPath(endpoint: string): string {
+  const prefix = getBasePrefix();
+  return prefix ? `${prefix}${endpoint}` : endpoint;
+}
+
+function readLocalStockOverrides(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(LOCAL_STOCK_OVERRIDES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'boolean') clean[k] = v;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalStockOverrides(map: Record<string, boolean>): void {
+  try {
+    localStorage.setItem(LOCAL_STOCK_OVERRIDES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const DEFAULT_HOTEL_POLICY: HotelPublicPolicy = {
   inHotelOnlyMode: true,
@@ -265,7 +295,15 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(false);
   const [connected, setConnected] = useState(false);
   const [categories, setCategories] = useState<MenuCategory[]>(INITIAL_CATEGORIES);
-  const [items, setItems] = useState<MenuItem[]>(INITIAL_ITEMS);
+  const [items, setItems] = useState<MenuItem[]>(() => {
+    const overrides = readLocalStockOverrides();
+    if (Object.keys(overrides).length === 0) return INITIAL_ITEMS;
+    return INITIAL_ITEMS.map((item) =>
+      typeof overrides[item.id] === 'boolean'
+        ? { ...item, available: overrides[item.id] }
+        : item
+    );
+  });
   const [tables, setTables] = useState<TableInfo[]>(SEEDED_TABLES);
   const [orders, setOrders] = useState<Order[]>([]);
   const [leaderboard, setLeaderboard] = useState<GamesLeaderboardState>(DEFAULT_LEADERBOARD);
@@ -600,7 +638,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     };
 
     // Initial REST fetch so UI syncs live backend data when server.ts is running
-    fetch('/api/state')
+    fetch(apiPath('/api/state'), { credentials: 'same-origin' })
       .then((r) => {
         const ct = r.headers.get('content-type') || '';
         if (!r.ok || !ct.includes('application/json')) {
@@ -991,35 +1029,171 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     []
   );
 
+  const getStaffToken = (): string => {
+    try {
+      return sessionStorage.getItem(STAFF_TOKEN_KEY) || '';
+    } catch {
+      return '';
+    }
+  };
+
+  const applyLocalStockPatch = useCallback((id: string, available: boolean) => {
+    const overrides = readLocalStockOverrides();
+    overrides[id] = available;
+    writeLocalStockOverrides(overrides);
+    let updatedItem: MenuItem | undefined;
+    setItems((prev) =>
+      prev.map((i) => {
+        if (i.id !== id) return i;
+        updatedItem = { ...i, available };
+        return updatedItem;
+      })
+    );
+    return updatedItem;
+  }, []);
+
   const updateMenuItem = useCallback(
     async (id: string, patch: Partial<MenuItem>) => {
-      const res = await fetch(`/api/menu/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: getStaffHeaders(),
-        body: JSON.stringify(patch),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to update dish');
+      const tok = getStaffToken();
+      const headers = getStaffHeaders();
+      const isStockOnly =
+        Object.keys(patch).length === 1 && typeof patch.available === 'boolean';
+
+      const tryFallbackLocalStock = (status: number, ct: string) => {
+        if (
+          isStockOnly &&
+          typeof patch.available === 'boolean' &&
+          (status === 404 || status === 405 || !ct.includes('application/json')) &&
+          tok === 'static-preview'
+        ) {
+          return applyLocalStockPatch(id, patch.available);
+        }
+        return undefined;
+      };
+
+      const makeHttpError = (status: number, message: string) => {
+        const err = new Error(message) as Error & { status?: number };
+        err.status = status;
+        return err;
+      };
+
+      let res: Response;
+      if (isStockOnly) {
+        // Use dedicated POST endpoint first so proxies/firewalls that restrict PATCH never block 1-tap stock toggles
+        res = await fetch(apiPath(`/api/menu/${encodeURIComponent(id)}/stock`), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { ...headers, Accept: 'application/json' },
+          body: JSON.stringify({ available: patch.available }),
+        });
+        if (res.status === 404 || res.status === 405) {
+          res = await fetch(apiPath(`/api/menu/${encodeURIComponent(id)}`), {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: { ...headers, Accept: 'application/json' },
+            body: JSON.stringify(patch),
+          });
+        }
+      } else {
+        res = await fetch(apiPath(`/api/menu/${encodeURIComponent(id)}`), {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { ...headers, Accept: 'application/json' },
+          body: JSON.stringify(patch),
+        });
+      }
+
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        const localUpdated = tryFallbackLocalStock(res.status, ct);
+        if (localUpdated) return localUpdated;
+        if (res.status === 401) {
+          throw makeHttpError(
+            401,
+            'Staff session expired. Please unlock again with your PIN.'
+          );
+        }
+        throw makeHttpError(
+          res.status,
+          'Unable to reach the live server to save stock change. Please refresh and try again.'
+        );
+      }
+
+      const json = (await res.json().catch(() => ({}))) as Partial<MenuItem> & {
+        error?: string;
+      };
+      if (!res.ok) {
+        if (res.status === 401) {
+          throw makeHttpError(
+            401,
+            'Staff session expired. Please unlock again with your PIN.'
+          );
+        }
+        const localUpdated = tryFallbackLocalStock(res.status, ct);
+        if (localUpdated) return localUpdated;
+        throw makeHttpError(res.status, json.error || 'Failed to update dish');
+      }
+
       const updated = json as MenuItem;
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
       return updated;
     },
-    []
+    [applyLocalStockPatch]
   );
 
   const bulkUpdateStock = useCallback(
     async (input: { available: boolean; categoryId?: string; ids?: string[] }) => {
-      const res = await fetch('/api/menu/bulk-stock', {
+      const tok = getStaffToken();
+      const res = await fetch(apiPath('/api/menu/bulk-stock'), {
         method: 'POST',
-        headers: getStaffHeaders(),
+        credentials: 'same-origin',
+        headers: { ...getStaffHeaders(), Accept: 'application/json' },
         body: JSON.stringify(input),
       });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        if (tok === 'static-preview') {
+          const idSet = Array.isArray(input.ids) ? new Set(input.ids) : null;
+          const overrides = readLocalStockOverrides();
+          let count = 0;
+          setItems((prev) =>
+            prev.map((item) => {
+              const matches = idSet
+                ? idSet.has(item.id)
+                : input.categoryId && input.categoryId !== 'all'
+                  ? item.categoryId === input.categoryId
+                  : true;
+              if (matches && item.available !== input.available) {
+                overrides[item.id] = input.available;
+                count += 1;
+                return { ...item, available: input.available };
+              }
+              return item;
+            })
+          );
+          writeLocalStockOverrides(overrides);
+          return count;
+        }
+        throw new Error(
+          'Unable to reach the live server to update stock. Please refresh and try again.'
+        );
+      }
+
       const json = (await res.json()) as {
         error?: string;
         updatedCount?: number;
         items?: MenuItem[];
       };
-      if (!res.ok) throw new Error(json.error || 'Failed to update stock');
+      if (!res.ok) {
+        if (res.status === 401) {
+          const err = new Error(
+            'Staff session expired. Please unlock again with your PIN.'
+          ) as Error & { status?: number };
+          err.status = 401;
+          throw err;
+        }
+        throw new Error(json.error || 'Failed to update stock');
+      }
       if (Array.isArray(json.items)) {
         setItems(json.items);
       }

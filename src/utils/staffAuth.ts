@@ -103,6 +103,40 @@ export async function verifyStaffPinRequest(
         res.status === 405 ||
         !ct.includes('application/json')
       ) {
+        // Retry once after a short delay in case an external proxy returned HTML during cold start
+        if (res.status !== 404 && res.status !== 405) {
+          await new Promise((r) => window.setTimeout(r, 500));
+          const retryRes = await fetch(endpoint, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({ pin: trimmed }),
+          });
+          const retryCt = (retryRes.headers.get('content-type') || '').toLowerCase();
+          if (retryCt.includes('application/json')) {
+            const retryData = (await retryRes.json()) as {
+              ok?: boolean;
+              error?: string;
+              isDefaultPin?: boolean;
+              staffToken?: string;
+            };
+            if (!retryRes.ok || !retryData.ok) {
+              return {
+                ok: false,
+                error: retryData.error || 'Incorrect staff PIN. Please try again.',
+              };
+            }
+            return {
+              ok: true,
+              isStaticHost: false,
+              isDefaultPin: Boolean(retryData.isDefaultPin),
+              staffToken: retryData.staffToken,
+            };
+          }
+        }
         return verifyAgainstStaticPreview(trimmed);
       }
 
@@ -115,7 +149,6 @@ export async function verifyStaffPinRequest(
       try {
         data = JSON.parse(rawText);
       } catch {
-        // Malformed / non-JSON payload from proxy -> treat as static fallback if 2xx/404, else fail clearly
         return verifyAgainstStaticPreview(trimmed);
       }
 

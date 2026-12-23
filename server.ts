@@ -1228,6 +1228,25 @@ app.patch('/api/menu/:id', (req, res) => {
   res.json(item);
 });
 
+// Dedicated POST endpoint for 1-tap stock toggles (works reliably through all proxies/CDNs)
+app.post('/api/menu/:id/stock', (req, res) => {
+  if (!requireStaffToken(req, res)) return;
+  const item = state.items.find((i) => i.id === req.params.id);
+  if (!item) {
+    res.status(404).json({ error: 'Menu item not found.' });
+    return;
+  }
+  const { available } = req.body as { available?: boolean };
+  if (typeof available !== 'boolean') {
+    res.status(400).json({ error: 'Boolean "available" flag is required.' });
+    return;
+  }
+  item.available = available;
+  saveState(state);
+  broadcast({ type: 'item:updated', payload: item });
+  res.json(item);
+});
+
 // Bulk update stock availability (by category, explicit IDs, or restore all)
 app.post('/api/menu/bulk-stock', (req, res) => {
   if (!requireStaffToken(req, res)) return;
