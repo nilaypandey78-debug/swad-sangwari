@@ -13,7 +13,6 @@ export interface PrintableTableCardOptions {
   tableLabel: string;
   zone?: string;
   capacity?: number;
-  diningCode?: string;
 }
 
 export function QrCodeGraphic({
@@ -260,25 +259,6 @@ export async function renderPrintableTableCardCanvas(
     width / 2,
     1388
   );
-
-  // Optional Table Card Code badge
-  if (opts.diningCode) {
-    const badgeW = 470;
-    const badgeH = 68;
-    const badgeX = (width - badgeW) / 2;
-    const badgeY = 1428;
-    ctx.fillStyle = '#1b1410';
-    drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 16);
-    ctx.fill();
-
-    ctx.fillStyle = '#f5d06b';
-    ctx.font = '700 28px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      `TABLE CARD CODE: ${opts.diningCode}`,
-      width / 2,
-      badgeY + 44
-    );
-  }
 
   // Footer URL
   ctx.fillStyle = '#8b7a6d';

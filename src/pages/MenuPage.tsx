@@ -5,10 +5,7 @@ import {
   QrCode,
   Receipt,
   Search,
-  ShieldAlert,
-  ShieldCheck,
   ShoppingBag,
-  Truck,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
@@ -51,8 +48,6 @@ export function MenuPage({
     setCartOpen,
     trackedOrderIds,
     requestTableBill,
-    hotelVerified,
-    hotelPolicy,
   } = useRestaurant();
 
   const [selectedCategory, setSelectedCategory] = useState<string>(
@@ -126,7 +121,7 @@ export function MenuPage({
   };
 
   return (
-    <div className="min-h-screen pt-20 pb-24">
+    <div className="min-h-screen pt-18 sm:pt-20 pb-32">
       {/* QR Dine-In Table Banner */}
       {activeTable ? (
         <div className="border-b border-[var(--primary)]/30 bg-[var(--secondary)]/35">
@@ -142,27 +137,9 @@ export function MenuPage({
                     · {activeTable.zone} · {activeTable.capacity} seats
                   </span>
                 </p>
-                {hotelVerified ? (
-                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-emerald-400">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>
-                      Verified inside Swad Sangwari · Orders go straight to
-                      kitchen
-                    </span>
-                  </p>
-                ) : hotelPolicy.inHotelOnlyMode ? (
-                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-amber-300">
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                    <span>
-                      In-hotel verification required at checkout (blocks
-                      outside/fake orders)
-                    </span>
-                  </p>
-                ) : (
-                  <p className="text-xs text-[var(--primary)]">
-                    Orders sent directly to Swad Sangwari Kitchen
-                  </p>
-                )}
+                <p className="text-xs text-[var(--primary)]">
+                  Orders sent directly to Swad Sangwari Kitchen
+                </p>
               </div>
             </div>
 
@@ -199,30 +176,24 @@ export function MenuPage({
         <div className="border-b border-[var(--border)] bg-[var(--card)]/70">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--foreground)]/90">
-              <Truck className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+              <ShoppingBag className="h-4 w-4 shrink-0 text-[var(--primary)]" />
               <span>
                 <strong className="text-[var(--primary)]">
-                  {hotelPolicy.allowOnlineTakeawayDelivery
-                    ? 'Online Ordering Open'
-                    : 'Dine-In Ordering'}
+                  Self-Pickup &amp; Dine-In Open
                 </strong>
                 {' · '}
-                {hotelPolicy.allowOnlineTakeawayDelivery
-                  ? 'Home Delivery across Nava Raipur (Free ₹299+) & Express Self-Pickup'
-                  : 'Select your table below to verify in-restaurant dining'}
+                Express Self-Pickup &amp; Dine-In Table QR Ordering
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {hotelPolicy.allowOnlineTakeawayDelivery && (
-                <button
-                  type="button"
-                  onClick={() => setCartOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--primary)]/45 bg-[var(--background)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors whitespace-nowrap"
-                >
-                  <ShoppingBag className="h-3.5 w-3.5" />
-                  <span>{cartCount > 0 ? `Checkout (${cartCount})` : 'Track / Cart'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--primary)]/45 bg-[var(--background)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors whitespace-nowrap"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span>{cartCount > 0 ? `Checkout (${cartCount})` : 'Track / Cart'}</span>
+              </button>
               <label htmlFor="quick-table-pick" className="sr-only">
                 Select table
               </label>
@@ -355,7 +326,7 @@ export function MenuPage({
 
         {/* Category Filter Tabs (Horizontal Scroll on Mobile) */}
         <div
-          className="mt-6 flex items-center gap-2 overflow-x-auto pb-2"
+          className="no-scrollbar mt-6 flex items-center gap-2 overflow-x-auto pb-2 snap-x"
           role="tablist"
           aria-label="Menu categories"
         >
@@ -460,7 +431,7 @@ export function MenuPage({
                         delay: (idx % 2) * 0.04,
                         ease: [0.16, 1, 0.3, 1],
                       }}
-                      className={`flex items-center justify-between gap-4 rounded-xl border bg-[var(--card)] px-4 py-3.5 transition-colors ${
+                      className={`flex flex-col gap-3 rounded-xl border bg-[var(--card)] px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${
                         !item.available
                           ? 'border-rose-500/25 opacity-65'
                           : 'border-[var(--border)] hover:border-[var(--primary)]/40'
@@ -524,7 +495,7 @@ export function MenuPage({
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-[var(--primary)]/40 bg-[oklch(18%_0.012_40/0.96)] backdrop-blur-md"
           >
-            <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+            <div className="safe-bottom mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 pt-2.5 sm:px-6">
               <div className="flex items-center gap-3 min-w-0">
                 <ShoppingBag className="h-5 w-5 shrink-0 text-[var(--primary)]" />
                 <div className="min-w-0">

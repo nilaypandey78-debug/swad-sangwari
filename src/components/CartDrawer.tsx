@@ -1,23 +1,21 @@
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   ChefHat,
   Clock,
-  MapPin,
   MessageCircle,
   Minus,
   Plus,
   Receipt,
   Search,
-  ShieldAlert,
-  ShieldCheck,
   ShoppingBag,
   Trash2,
-  Truck,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type { Order, OrderStatus, OrderType, PaymentMethod } from '../types.ts';
 import { isSplittableSoup } from '../utils/soupSplit.ts';
@@ -42,12 +40,12 @@ const STATUS_META: Record<
     colorClass: 'text-amber-400',
   },
   ready: {
-    label: 'Ready for Dispatch / Pickup',
+    label: 'Ready for Pickup / Serve',
     step: 4,
     colorClass: 'text-emerald-400',
   },
   served: {
-    label: 'Completed / Delivered',
+    label: 'Completed / Served',
     step: 5,
     colorClass: 'text-emerald-400',
   },
@@ -58,16 +56,7 @@ const STATUS_META: Record<
   },
 };
 
-const DELIVERY_ZONES = [
-  'Sector 28 · Nawagaon (15–25 mins)',
-  'Sector 27 / Sector 29 (20–30 mins)',
-  'Atal Nagar / Mantralaya (25–35 mins)',
-  'Other Nava Raipur Sector (30–40 mins)',
-];
-
 const PAYMENT_LABELS: Record<PaymentMethod, string> = {
-  upi_on_delivery: 'UPI on Delivery',
-  cash_on_delivery: 'Cash on Delivery',
   pay_at_counter: 'UPI / Cash at Counter',
 };
 
@@ -94,16 +83,11 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
     orders,
     trackedOrderIds,
     requestTableBill,
-    hotelPolicy,
-    hotelProof,
-    hotelVerified,
-    verifyDiningCode,
-    verifyHotelGps,
     trackOnlineOrder,
   } = useRestaurant();
 
   const [orderType, setOrderType] = useState<OrderType>(
-    activeTable ? 'dine-in' : 'delivery'
+    activeTable ? 'dine-in' : 'takeaway'
   );
   const [selectedTableId, setSelectedTableId] = useState<string>(
     activeTable?.id || tables[0]?.id || 'T1'
@@ -111,17 +95,12 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [pickupTime, setPickupTime] = useState('In 25 mins');
-  const [deliveryZone, setDeliveryZone] = useState(DELIVERY_ZONES[0]);
-  const [address, setAddress] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi_on_delivery');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pay_at_counter');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [justPlacedOrder, setJustPlacedOrder] = useState<Order | null>(null);
   const [billRequestedDone, setBillRequestedDone] = useState(false);
-  const [codeInput, setCodeInput] = useState('');
-  const [verifyingPresence, setVerifyingPresence] = useState(false);
-  const [presenceError, setPresenceError] = useState('');
 
   // Order lookup state
   const [lookupOpen, setLookupOpen] = useState(false);
@@ -130,6 +109,58 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState('');
   const [lookupResult, setLookupResult] = useState<Order | null>(null);
+
+  // Inner drawer scroll state
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const [scrollInfo, setScrollInfo] = useState({
+    progress: 0,
+    canScroll: false,
+    nearBottom: false,
+    scrolled: false,
+  });
+
+  const updateScrollInfo = useCallback(() => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+    const canScroll = maxScroll > 24;
+    const progress = canScroll ? Math.min(1, Math.max(0, el.scrollTop / maxScroll)) : 0;
+    setScrollInfo({
+      progress,
+      canScroll,
+      scrolled: el.scrollTop > 120,
+      nearBottom: el.scrollTop >= maxScroll - 80,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const id = window.requestAnimationFrame(updateScrollInfo);
+    const timer = window.setTimeout(updateScrollInfo, 320);
+    window.addEventListener('resize', updateScrollInfo);
+    return () => {
+      window.cancelAnimationFrame(id);
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', updateScrollInfo);
+    };
+  }, [
+    isCartOpen,
+    cart.length,
+    lookupOpen,
+    justPlacedOrder,
+    orders.length,
+    orderType,
+    updateScrollInfo,
+  ]);
+
+  const scrollDrawerTo = (edge: 'top' | 'bottom') => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    el.scrollTo({
+      top: edge === 'top' ? 0 : el.scrollHeight,
+      behavior: 'smooth',
+    });
+  };
 
   useEffect(() => {
     if (activeTable) {
@@ -141,10 +172,8 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
   useEffect(() => {
     if (orderType === 'takeaway') {
       setPaymentMethod('pay_at_counter');
-    } else if (orderType === 'delivery' && paymentMethod === 'pay_at_counter') {
-      setPaymentMethod('upi_on_delivery');
     }
-  }, [orderType, paymentMethod]);
+  }, [orderType]);
 
   useEffect(() => {
     if (!selectedTableId && tables.length > 0) {
@@ -153,9 +182,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
   }, [tables, selectedTableId]);
 
   const packagingFee = orderType === 'dine-in' || cart.length === 0 ? 0 : 15;
-  const deliveryFee =
-    orderType === 'delivery' && cart.length > 0 ? (cartTotal >= 299 ? 0 : 30) : 0;
-  const grandTotal = cartTotal + packagingFee + deliveryFee;
+  const grandTotal = cartTotal + packagingFee;
 
   const livePlacedOrder = justPlacedOrder
     ? orders.find((o) => o.id === justPlacedOrder.id) || justPlacedOrder
@@ -186,9 +213,9 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
       return;
     }
 
-    if (orderType === 'takeaway' || orderType === 'delivery') {
+    if (orderType === 'takeaway') {
       if (!customerName.trim() || customerName.trim().length < 2) {
-        setErrorMsg('Please enter your name for your online order.');
+        setErrorMsg('Please enter your name for your pickup order.');
         return;
       }
       const digits = customerPhone.replace(/\D/g, '').slice(-10);
@@ -200,11 +227,6 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
       }
     }
 
-    if (orderType === 'delivery' && (!address.trim() || address.trim().length < 8)) {
-      setErrorMsg('Please enter your complete Nava Raipur delivery address.');
-      return;
-    }
-
     setSubmitting(true);
     try {
       const created = await placeOrder({
@@ -213,8 +235,6 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
         tableId: orderType === 'dine-in' ? selectedTableId : undefined,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
-        address: orderType === 'delivery' ? address.trim() : undefined,
-        deliveryZone: orderType === 'delivery' ? deliveryZone : undefined,
         pickupTime: orderType === 'takeaway' ? pickupTime.trim() : undefined,
         paymentMethod: orderType === 'dine-in' ? undefined : paymentMethod,
         notes: notes.trim() || undefined,
@@ -253,8 +273,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
       `*Swad Sangwari – Order ${order.orderNumber}*`,
       order.type === 'dine-in'
         ? `Table: ${order.tableLabel || order.tableId}`
-        : `Type: ${order.type === 'takeaway' ? 'Express Pickup' : 'Home Delivery'}`,
-      order.address ? `Address: ${order.address} (${order.deliveryZone || 'Nava Raipur'})` : '',
+        : 'Type: Express Pickup',
       order.pickupTime ? `Pickup: ${order.pickupTime}` : '',
       ...order.items.map(
         (i) =>
@@ -280,47 +299,6 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
     setTimeout(() => setBillRequestedDone(false), 4000);
   };
 
-  const handleVerifyCode = async () => {
-    if (!codeInput.trim()) {
-      setPresenceError('Enter the 4-digit code printed on your table card.');
-      return;
-    }
-    setVerifyingPresence(true);
-    setPresenceError('');
-    setErrorMsg('');
-    try {
-      await verifyDiningCode(codeInput.trim());
-      setCodeInput('');
-    } catch (err) {
-      setPresenceError(
-        err instanceof Error ? err.message : 'Incorrect table code.'
-      );
-    } finally {
-      setVerifyingPresence(false);
-    }
-  };
-
-  const handleVerifyGps = async () => {
-    setVerifyingPresence(true);
-    setPresenceError('');
-    setErrorMsg('');
-    try {
-      await verifyHotelGps();
-    } catch (err) {
-      setPresenceError(
-        err instanceof Error ? err.message : 'Location check failed.'
-      );
-    } finally {
-      setVerifyingPresence(false);
-    }
-  };
-
-  const needsInHotelVerification =
-    !hotelVerified &&
-    ((orderType === 'dine-in' && hotelPolicy.inHotelOnlyMode) ||
-      ((orderType === 'takeaway' || orderType === 'delivery') &&
-        !hotelPolicy.allowOnlineTakeawayDelivery));
-
   return (
     <AnimatePresence>
       {isCartOpen && (
@@ -342,11 +320,11 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            className="flex h-full w-full max-w-md flex-col border-l border-[var(--border)] bg-[var(--card)] text-[var(--card-foreground)] shadow-2xl"
+            className="relative flex h-[100dvh] w-full max-w-full flex-col overflow-hidden border-l border-[var(--border)] bg-[var(--card)] text-[var(--card-foreground)] shadow-2xl sm:max-w-md"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+            <div className="relative shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <ShoppingBag className="h-5 w-5 text-[var(--primary)]" />
                 <h2 className="font-display text-2xl font-semibold">
@@ -371,9 +349,23 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {scrollInfo.canScroll && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] origin-left bg-gradient-to-r from-[var(--primary)] to-[var(--accent)] transition-transform duration-100"
+                  style={{ transform: `scaleX(${scrollInfo.progress})` }}
+                />
+              )}
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+            <div
+              ref={scrollBodyRef}
+              onScroll={updateScrollInfo}
+              data-lenis-prevent
+              data-lenis-prevent-wheel
+              data-lenis-prevent-touch
+              className="gold-scrollbar safe-bottom min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y scroll-smooth px-4 py-4 pb-16 space-y-6 sm:px-5 sm:py-5 sm:pb-16"
+            >
               {/* Online Order Tracking Lookup */}
               {lookupOpen && (
                 <div className="rounded-xl border border-[var(--primary)]/35 bg-[var(--background)] p-4 space-y-3">
@@ -453,9 +445,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                         {livePlacedOrder.orderNumber}
                         {livePlacedOrder.tableLabel
                           ? ` · ${livePlacedOrder.tableLabel}`
-                          : livePlacedOrder.type === 'delivery'
-                            ? ' · Home Delivery'
-                            : ' · Express Pickup'}
+                          : ' · Express Pickup'}
                       </h3>
                     </div>
                     <span
@@ -514,16 +504,6 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                         </span>
                       </div>
                     )}
-                    {livePlacedOrder.type === 'delivery' && (
-                      <div className="flex justify-between text-[11px]">
-                        <span>Delivery Charge</span>
-                        <span className="tabular-nums">
-                          {livePlacedOrder.deliveryFee
-                            ? `₹${livePlacedOrder.deliveryFee}`
-                            : 'Free'}
-                        </span>
-                      </div>
-                    )}
                     <div className="flex justify-between pt-1.5 font-semibold text-[var(--foreground)]">
                       <span>Total</span>
                       <span className="tabular-nums text-[var(--primary)]">
@@ -568,8 +548,8 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       Your cart is empty
                     </p>
                     <p className="text-sm text-[var(--muted-foreground)]">
-                      Add dishes to order online for Home Delivery, Express
-                      Pickup, or Dine-In table service.
+                      Add dishes to order for Express Pickup or Dine-In table
+                      service.
                     </p>
                   </div>
                   <button
@@ -587,26 +567,6 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                 </div>
               ) : (
                 <>
-                  {/* Free Delivery Incentive Strip */}
-                  {orderType === 'delivery' && (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-[var(--primary)]/30 bg-[var(--background)] px-3.5 py-2.5 text-xs">
-                      <Truck className="h-4 w-4 shrink-0 text-[var(--primary)]" />
-                      {cartTotal >= 299 ? (
-                        <span className="font-semibold text-emerald-400">
-                          Free Home Delivery unlocked across Nava Raipur!
-                        </span>
-                      ) : (
-                        <span className="text-[var(--muted-foreground)]">
-                          Add{' '}
-                          <strong className="text-[var(--primary)] tabular-nums">
-                            ₹{299 - cartTotal}
-                          </strong>{' '}
-                          more for <strong>Free Delivery</strong> (saves ₹30)
-                        </span>
-                      )}
-                    </div>
-                  )}
-
                   {/* Cart Items */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
@@ -653,7 +613,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       return (
                         <div
                           key={entry.key}
-                          className={`flex items-center justify-between gap-3 rounded-xl border bg-[var(--background)] p-3 ${
+                          className={`flex flex-col gap-2.5 rounded-xl border bg-[var(--background)] p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 ${
                             isUnavailable
                               ? 'border-rose-500/45 opacity-80'
                               : 'border-[var(--border)]'
@@ -702,7 +662,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                             )}
                           </div>
 
-                          <div className="flex items-center gap-3 shrink-0">
+                          <div className="flex items-center justify-between gap-3 shrink-0 sm:justify-end">
                             <div className="qty-pill">
                               <button
                                 type="button"
@@ -742,10 +702,9 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       <label className="mb-2 block text-xs font-medium text-[var(--muted-foreground)]">
                         Order Mode
                       </label>
-                      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-1">
+                      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-1">
                         {(
                           [
-                            { id: 'delivery', label: 'Delivery' },
                             { id: 'takeaway', label: 'Self Pickup' },
                             { id: 'dine-in', label: 'Dine-In QR' },
                           ] as const
@@ -848,81 +807,13 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       </div>
                     )}
 
-                    {orderType === 'delivery' && (
-                      <div className="space-y-3">
-                        <div>
-                          <label
-                            htmlFor="cart-zone"
-                            className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]"
-                          >
-                            Nava Raipur Delivery Area
-                          </label>
-                          <select
-                            id="cart-zone"
-                            value={deliveryZone}
-                            onChange={(e) => setDeliveryZone(e.target.value)}
-                            className="field"
-                          >
-                            {DELIVERY_ZONES.map((z) => (
-                              <option key={z} value={z}>
-                                {z}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label
-                            htmlFor="cart-address"
-                            className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]"
-                          >
-                            Full Delivery Address *
-                          </label>
-                          <textarea
-                            id="cart-address"
-                            rows={2}
-                            required
-                            value={address}
-                            onChange={(e) => setAddress(e.target.value)}
-                            placeholder="House / Flat No., Tower, Sector, Landmark..."
-                            className="field"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {orderType !== 'dine-in' && (
+                    {orderType === 'takeaway' && (
                       <div>
                         <label className="mb-1.5 block text-xs font-medium text-[var(--muted-foreground)]">
                           Payment Option
                         </label>
-                        <div className="grid grid-cols-2 gap-2">
-                          {orderType === 'delivery' ? (
-                            <>
-                              {(
-                                [
-                                  ['upi_on_delivery', 'UPI on Delivery'],
-                                  ['cash_on_delivery', 'Cash on Delivery'],
-                                ] as const
-                              ).map(([val, label]) => (
-                                <button
-                                  key={val}
-                                  type="button"
-                                  onClick={() => setPaymentMethod(val)}
-                                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                                    paymentMethod === val
-                                      ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
-                                      : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]'
-                                  }`}
-                                >
-                                  {label}
-                                </button>
-                              ))}
-                            </>
-                          ) : (
-                            <div className="col-span-2 rounded-xl border border-[var(--primary)]/35 bg-[var(--primary)]/10 px-3 py-2 text-xs font-semibold text-[var(--primary)]">
-                              Pay via UPI or Cash at Pickup Counter
-                            </div>
-                          )}
+                        <div className="rounded-xl border border-[var(--primary)]/35 bg-[var(--primary)]/10 px-3 py-2 text-xs font-semibold text-[var(--primary)]">
+                          Pay via UPI or Cash at Pickup Counter
                         </div>
                       </div>
                     )}
@@ -944,94 +835,6 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       />
                     </div>
 
-                    {/* In-Hotel Verification Guard Banner (Applies for Dine-In QR or if staff disables online ordering) */}
-                    {hotelVerified ? (
-                      <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-950/25 px-3.5 py-2.5 text-xs text-emerald-300">
-                        <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span>
-                          In-Hotel Presence Verified (
-                          {hotelProof?.label || 'Seated Guest'})
-                        </span>
-                      </div>
-                    ) : needsInHotelVerification ? (
-                      <div className="rounded-xl border border-amber-500/45 bg-amber-950/25 p-3.5 space-y-3">
-                        <div className="flex items-start gap-2.5">
-                          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                          <div className="text-xs">
-                            <p className="font-semibold text-amber-200">
-                              In-Hotel Verification Required for Dine-In Tables
-                            </p>
-                            <p className="mt-0.5 text-amber-100/80 leading-relaxed">
-                              Ordering from outside? Switch to{' '}
-                              <button
-                                type="button"
-                                onClick={() => setOrderType('delivery')}
-                                className="font-semibold underline text-[var(--primary)]"
-                              >
-                                Home Delivery
-                              </button>{' '}
-                              or{' '}
-                              <button
-                                type="button"
-                                onClick={() => setOrderType('takeaway')}
-                                className="font-semibold underline text-[var(--primary)]"
-                              >
-                                Self Pickup
-                              </button>
-                              , or verify your table presence below.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-2">
-                          <button
-                            type="button"
-                            onClick={handleVerifyGps}
-                            disabled={verifyingPresence}
-                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--primary)]/50 bg-[var(--background)] px-3 py-2 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors disabled:opacity-50"
-                          >
-                            <MapPin className="h-3.5 w-3.5" />
-                            <span>
-                              {verifyingPresence
-                                ? 'Checking Location…'
-                                : 'Verify I’m at the Hotel (GPS)'}
-                            </span>
-                          </button>
-
-                          <div className="flex gap-1.5">
-                            <input
-                              type="password"
-                              inputMode="numeric"
-                              maxLength={6}
-                              value={codeInput}
-                              onChange={(e) => {
-                                setCodeInput(
-                                  e.target.value.replace(/\D/g, '').slice(0, 6)
-                                );
-                                setPresenceError('');
-                              }}
-                              placeholder="Table card code (4 digits)"
-                              className="field py-1.5 text-xs"
-                            />
-                            <button
-                              type="button"
-                              onClick={handleVerifyCode}
-                              disabled={verifyingPresence}
-                              className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)] disabled:opacity-50"
-                            >
-                              Verify
-                            </button>
-                          </div>
-                        </div>
-
-                        {presenceError && (
-                          <p className="text-xs text-rose-300 leading-relaxed">
-                            {presenceError}
-                          </p>
-                        )}
-                      </div>
-                    ) : null}
-
                     {errorMsg && (
                       <p className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200 leading-relaxed">
                         {errorMsg}
@@ -1049,18 +852,6 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                           <div className="flex justify-between">
                             <span>Eco Packaging</span>
                             <span className="tabular-nums">₹{packagingFee}</span>
-                          </div>
-                        )}
-                        {orderType === 'delivery' && (
-                          <div className="flex justify-between">
-                            <span>Delivery Charge</span>
-                            <span
-                              className={`tabular-nums ${
-                                deliveryFee === 0 ? 'font-semibold text-emerald-400' : ''
-                              }`}
-                            >
-                              {deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}
-                            </span>
                           </div>
                         )}
                       </div>
@@ -1086,9 +877,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                                 tables.find((t) => t.id === selectedTableId)?.label ||
                                 selectedTableId
                               }`
-                            : orderType === 'takeaway'
-                            ? `Place Pickup Order · ₹${grandTotal}`
-                            : `Place Delivery Order · ₹${grandTotal}`}
+                            : `Place Pickup Order · ₹${grandTotal}`}
                         </span>
                       </button>
                     </div>
@@ -1128,11 +917,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                         <div>
                           <p className="font-semibold text-[var(--foreground)]">
                             {ord.orderNumber}
-                            {ord.tableLabel
-                              ? ` · ${ord.tableLabel}`
-                              : ord.type === 'delivery'
-                                ? ' · Delivery'
-                                : ' · Pickup'}
+                            {ord.tableLabel ? ` · ${ord.tableLabel}` : ' · Pickup'}
                           </p>
                           <p className="mt-0.5 flex items-center gap-1 text-[var(--muted-foreground)]">
                             {ord.status === 'ready' || ord.status === 'served' ? (
@@ -1154,6 +939,27 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                 </div>
               )}
             </div>
+
+            {scrollInfo.canScroll && (
+              <button
+                type="button"
+                onClick={() => scrollDrawerTo(scrollInfo.nearBottom ? 'top' : 'bottom')}
+                aria-label={scrollInfo.nearBottom ? 'Scroll to top of cart' : 'Scroll down to checkout'}
+                className="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--primary)]/55 bg-[var(--card)]/95 px-3 py-1.5 text-xs font-semibold text-[var(--primary)] shadow-lg backdrop-blur-md transition-colors hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] sm:right-5"
+              >
+                {scrollInfo.nearBottom ? (
+                  <>
+                    <ArrowUp className="h-3.5 w-3.5" />
+                    <span>Top</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowDown className="h-3.5 w-3.5" />
+                    <span>{cart.length > 0 ? 'Checkout' : 'Scroll'}</span>
+                  </>
+                )}
+              </button>
+            )}
           </motion.div>
         </motion.div>
       )}

@@ -17,12 +17,10 @@ import {
   SOUP_SPLIT_LABEL,
 } from './src/utils/soupSplit.ts';
 import type {
-  BlockedOrderAttempt,
   GameId,
   GameScoreEntry,
   GamesLeaderboardState,
   GuestReview,
-  HotelPublicPolicy,
   MenuItem,
   Order,
   OrderItem,
@@ -32,7 +30,6 @@ import type {
   PaymentMethod,
   RestaurantState,
   RestaurantStats,
-  StaffHotelGuardState,
   TableInfo,
   TableStatus,
   WsServerMessage,
@@ -44,7 +41,6 @@ const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const STAFF_AUTH_PATH = path.join(DATA_DIR, 'staff-auth.json');
-const HOTEL_GUARD_PATH = path.join(DATA_DIR, 'hotel-guard.json');
 const LEADERBOARD_PATH = path.join(DATA_DIR, 'games-leaderboard.json');
 const REVIEWS_PATH = path.join(DATA_DIR, 'reviews.json');
 
@@ -174,80 +170,6 @@ function saveState(state: RestaurantState): void {
 
 const state: RestaurantState = loadState();
 let orderSequence = state.orders.length + 101;
-
-function loadHotelGuard(tables: TableInfo[]): StaffHotelGuardState {
-  const defaultTokens: Record<string, string> = {};
-  for (const t of tables) {
-    defaultTokens[t.id] = generateToken(6);
-  }
-  const fallback: StaffHotelGuardState = {
-    inHotelOnlyMode: true,
-    allowOnlineTakeawayDelivery: true,
-    hotelDiningCode: '4820',
-    hotelLat: 21.1619,
-    hotelLng: 81.7892,
-    hotelRadiusMeters: 250,
-    tableTokens: defaultTokens,
-    blockedAttempts: [],
-  };
-  try {
-    if (fs.existsSync(HOTEL_GUARD_PATH)) {
-      const parsed = JSON.parse(
-        fs.readFileSync(HOTEL_GUARD_PATH, 'utf-8')
-      ) as Partial<StaffHotelGuardState>;
-      const merged: StaffHotelGuardState = {
-        inHotelOnlyMode:
-          typeof parsed.inHotelOnlyMode === 'boolean'
-            ? parsed.inHotelOnlyMode
-            : fallback.inHotelOnlyMode,
-        allowOnlineTakeawayDelivery:
-          typeof parsed.allowOnlineTakeawayDelivery === 'boolean'
-            ? parsed.allowOnlineTakeawayDelivery
-            : fallback.allowOnlineTakeawayDelivery,
-        hotelDiningCode:
-          typeof parsed.hotelDiningCode === 'string' &&
-          /^\d{4,6}$/.test(parsed.hotelDiningCode)
-            ? parsed.hotelDiningCode
-            : fallback.hotelDiningCode,
-        hotelLat:
-          typeof parsed.hotelLat === 'number' && Number.isFinite(parsed.hotelLat)
-            ? parsed.hotelLat
-            : fallback.hotelLat,
-        hotelLng:
-          typeof parsed.hotelLng === 'number' && Number.isFinite(parsed.hotelLng)
-            ? parsed.hotelLng
-            : fallback.hotelLng,
-        hotelRadiusMeters:
-          typeof parsed.hotelRadiusMeters === 'number' &&
-          parsed.hotelRadiusMeters >= 50
-            ? parsed.hotelRadiusMeters
-            : fallback.hotelRadiusMeters,
-        tableTokens: {
-          ...defaultTokens,
-          ...(parsed.tableTokens || {}),
-        },
-        blockedAttempts: Array.isArray(parsed.blockedAttempts)
-          ? parsed.blockedAttempts.slice(0, 30)
-          : [],
-      };
-      return merged;
-    }
-    fs.writeFileSync(HOTEL_GUARD_PATH, JSON.stringify(fallback, null, 2), 'utf-8');
-  } catch (err) {
-    console.error('Failed to load hotel-guard.json:', err);
-  }
-  return fallback;
-}
-
-function saveHotelGuard(guard: StaffHotelGuardState): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  fs.writeFileSync(HOTEL_GUARD_PATH, JSON.stringify(guard, null, 2), 'utf-8');
-}
-
-const hotelGuard = loadHotelGuard(state.tables);
-const validGpsPasses = new Map<string, number>();
 
 function createSeedLeaderboard(): GamesLeaderboardState {
   const now = new Date().toISOString();
@@ -457,55 +379,6 @@ function computeStats(): RestaurantStats {
   };
 }
 
-function getPublicHotelPolicy(): HotelPublicPolicy {
-  return {
-    inHotelOnlyMode: hotelGuard.inHotelOnlyMode,
-    allowOnlineTakeawayDelivery: hotelGuard.allowOnlineTakeawayDelivery,
-    hotelRadiusMeters: hotelGuard.hotelRadiusMeters,
-  };
-}
-
-function distanceMeters(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number
-): number {
-  const R = 6371000;
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function recordBlockedAttempt(
-  orderType: OrderType,
-  tableId: string | undefined,
-  reason: string,
-  itemCount: number,
-  attemptedTotal: number
-): BlockedOrderAttempt {
-  const attempt: BlockedOrderAttempt = {
-    id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toISOString(),
-    orderType,
-    ...(tableId ? { tableId } : {}),
-    reason,
-    itemCount,
-    attemptedTotal,
-  };
-  hotelGuard.blockedAttempts.unshift(attempt);
-  if (hotelGuard.blockedAttempts.length > 30) {
-    hotelGuard.blockedAttempts = hotelGuard.blockedAttempts.slice(0, 30);
-  }
-  saveHotelGuard(hotelGuard);
-  broadcast({ type: 'hotel:blocked', payload: attempt });
-  return attempt;
-}
-
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json());
@@ -528,7 +401,6 @@ wss.on('connection', (ws) => {
       type: 'sync',
       payload: {
         ...state,
-        hotelPolicy: getPublicHotelPolicy(),
         leaderboard: gamesLeaderboard,
         reviews: guestReviews,
         stats: computeStats(),
@@ -585,7 +457,6 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/state', (_req, res) => {
   res.json({
     ...state,
-    hotelPolicy: getPublicHotelPolicy(),
     leaderboard: gamesLeaderboard,
     reviews: guestReviews,
     stats: computeStats(),
@@ -646,7 +517,7 @@ app.get('/api/orders/track', (req, res) => {
   res.json({ order });
 });
 
-// Place a new order (QR Dine-In, Online Pickup, Online Delivery, or Waiter)
+// Place a new order (QR Dine-In, Online Pickup, or Waiter)
 app.post('/api/orders', (req, res) => {
   const {
     type,
@@ -655,12 +526,9 @@ app.post('/api/orders', (req, res) => {
     tableId,
     customerName,
     customerPhone,
-    address,
-    deliveryZone,
     pickupTime,
     paymentMethod,
     notes,
-    verification,
     items: requestedItems,
   } = req.body as {
     type?: OrderType;
@@ -669,18 +537,9 @@ app.post('/api/orders', (req, res) => {
     tableId?: string;
     customerName?: string;
     customerPhone?: string;
-    address?: string;
-    deliveryZone?: string;
     pickupTime?: string;
     paymentMethod?: PaymentMethod;
     notes?: string;
-    verification?: {
-      method?: 'qr' | 'code' | 'gps';
-      token?: string;
-      code?: string;
-      tableId?: string;
-      passToken?: string;
-    };
     items?: Array<{
       menuItemId: string;
       portionIndex?: number;
@@ -697,7 +556,7 @@ app.post('/api/orders', (req, res) => {
       : 'customer_web';
 
   const orderType: OrderType =
-    type === 'dine-in' || type === 'takeaway' || type === 'delivery'
+    type === 'dine-in' || type === 'takeaway'
       ? type
       : tableId
       ? 'dine-in'
@@ -785,129 +644,52 @@ app.post('/api/orders', (req, res) => {
 
   const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const packagingFee = orderType === 'dine-in' ? 0 : 15;
-  const deliveryFee =
-    orderType === 'delivery' ? (subtotal >= 299 ? 0 : 30) : 0;
-  const total = subtotal + packagingFee + deliveryFee;
-  const totalCount = verifiedItems.reduce((sum, item) => sum + item.quantity, 0);
+  const total = subtotal + packagingFee;
 
-  // Enforce In-Hotel & Staff Security Verification + Online Order Protection
+  // Waiter orders require staff PIN token; online pickup requires basic contact details
   if (orderSource === 'waiter') {
     const providedStaffToken =
       typeof req.headers['x-staff-token'] === 'string'
         ? req.headers['x-staff-token'].trim()
         : '';
     if (!providedStaffToken || providedStaffToken !== staffAuth.staffToken) {
-      recordBlockedAttempt(
-        orderType,
-        table?.id,
-        'Unauthorized waiter order attempt',
-        totalCount,
-        total
-      );
       res.status(403).json({
         error: 'Staff authorization required. Please unlock the Staff Portal with your PIN.',
       });
       return;
     }
-  } else {
-    const nowMs = Date.now();
-    let inHotelVerified = false;
-
-    if (verification?.method === 'qr') {
-      const tokenTableId = verification.tableId || table?.id;
-      const matchedTable = tokenTableId
-        ? state.tables.find(
-            (t) => t.id.toLowerCase() === tokenTableId.toLowerCase()
-          )
-        : undefined;
-      if (
-        matchedTable &&
-        verification.token &&
-        hotelGuard.tableTokens[matchedTable.id] === verification.token.trim()
-      ) {
-        inHotelVerified = true;
-      }
-    } else if (verification?.method === 'code') {
-      if (
-        verification.code &&
-        verification.code.trim() === hotelGuard.hotelDiningCode
-      ) {
-        inHotelVerified = true;
-      }
-    } else if (verification?.method === 'gps' && verification.passToken) {
-      const expiresAt = validGpsPasses.get(verification.passToken);
-      if (expiresAt && expiresAt > nowMs) {
-        inHotelVerified = true;
-      }
-    }
-
-    if (orderType === 'dine-in' && hotelGuard.inHotelOnlyMode && !inHotelVerified) {
-      const reason = 'Outside hotel / unverified dine-in attempt blocked';
-      recordBlockedAttempt(orderType, table?.id, reason, totalCount, total);
-      res.status(403).json({
-        error:
-          'Order not taken: Dine-in orders are accepted only from guests inside Swad Sangwari. Scan your physical table QR tent, verify your hotel GPS location, or enter the 4-digit table card code.',
+  } else if (orderType === 'takeaway') {
+    if (!checkPublicWriteLimit(req.ip || 'unknown', 'online-order', 8)) {
+      res.status(429).json({
+        error: 'Too many online orders placed in a short time. Please wait a minute.',
       });
       return;
     }
 
-    if (
-      (orderType === 'takeaway' || orderType === 'delivery') &&
-      !inHotelVerified
-    ) {
-      if (!hotelGuard.allowOnlineTakeawayDelivery) {
-        const reason = 'Remote online order blocked (In-Hotel Only active)';
-        recordBlockedAttempt(orderType, undefined, reason, totalCount, total);
-        res.status(403).json({
-          error:
-            'Order not taken: Online orders from outside the restaurant are currently turned off to prevent fake orders. Please order inside Swad Sangwari or verify your hotel presence.',
-        });
-        return;
-      }
+    if (!customerName || customerName.trim().length < 2) {
+      res.status(400).json({
+        error: 'Please enter your name for pickup.',
+      });
+      return;
+    }
 
-      if (!checkPublicWriteLimit(req.ip || 'unknown', 'online-order', 8)) {
-        res.status(429).json({
-          error: 'Too many online orders placed in a short time. Please wait a minute.',
-        });
-        return;
-      }
-
-      if (!customerName || customerName.trim().length < 2) {
-        res.status(400).json({
-          error: 'Please enter your name for pickup or delivery.',
-        });
-        return;
-      }
-
-      const digits = (customerPhone || '').replace(/\D/g, '').slice(-10);
-      if (!/^[6-9]\d{9}$/.test(digits)) {
-        res.status(400).json({
-          error:
-            'Please enter a valid 10-digit Indian mobile number to confirm an online pickup or delivery order.',
-        });
-        return;
-      }
-
-      if (orderType === 'delivery' && (!address || address.trim().length < 8)) {
-        res.status(400).json({
-          error: 'Please enter a complete Nava Raipur delivery address.',
-        });
-        return;
-      }
+    const digits = (customerPhone || '').replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(digits)) {
+      res.status(400).json({
+        error:
+          'Please enter a valid 10-digit Indian mobile number to confirm an online pickup order.',
+      });
+      return;
     }
   }
   const now = new Date().toISOString();
   const orderNumber = `SS-${orderSequence++}`;
   const validPayment: PaymentMethod | undefined =
-    paymentMethod === 'upi_on_delivery' ||
-    paymentMethod === 'cash_on_delivery' ||
     paymentMethod === 'pay_at_counter'
       ? paymentMethod
       : orderType === 'dine-in'
         ? undefined
-        : orderType === 'takeaway'
-          ? 'pay_at_counter'
-          : 'upi_on_delivery';
+        : 'pay_at_counter';
 
   const newOrder: Order = {
     id: `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -920,15 +702,12 @@ app.post('/api/orders', (req, res) => {
     ...(table ? { tableId: table.id, tableLabel: table.label } : {}),
     ...(customerName?.trim() ? { customerName: customerName.trim().slice(0, 60) } : {}),
     ...(customerPhone?.trim() ? { customerPhone: customerPhone.trim().slice(0, 20) } : {}),
-    ...(address?.trim() ? { address: address.trim().slice(0, 220) } : {}),
-    ...(deliveryZone?.trim() ? { deliveryZone: deliveryZone.trim().slice(0, 60) } : {}),
     ...(pickupTime?.trim() ? { pickupTime: pickupTime.trim().slice(0, 40) } : {}),
     ...(validPayment ? { paymentMethod: validPayment } : {}),
     ...(notes?.trim() ? { notes: notes.trim().slice(0, 200) } : {}),
     items: verifiedItems,
     subtotal,
     packagingFee,
-    deliveryFee,
     total,
     status: orderSource === 'waiter' ? 'confirmed' : 'pending',
     createdAt: now,
@@ -1100,8 +879,6 @@ app.post('/api/tables', (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   state.tables.push(newTable);
-  hotelGuard.tableTokens[newTable.id] = generateToken(6);
-  saveHotelGuard(hotelGuard);
   saveState(state);
   broadcast({ type: 'tables:changed', payload: state.tables });
   res.status(201).json(newTable);
@@ -1296,63 +1073,6 @@ app.delete('/api/menu/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-// In-Hotel Verification endpoints (Public customer verification — never exposes secrets)
-app.post('/api/hotel/verify-qr', (req, res) => {
-  const tableId =
-    typeof req.body?.tableId === 'string' ? req.body.tableId.trim() : '';
-  const token =
-    typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-  const matched = state.tables.find(
-    (t) =>
-      t.id.toLowerCase() === tableId.toLowerCase() ||
-      String(t.number) === tableId
-  );
-  if (!matched || !token || hotelGuard.tableTokens[matched.id] !== token) {
-    res.status(403).json({
-      error:
-        'Unrecognized table QR link. Please scan the physical QR tent at your table inside Swad Sangwari.',
-    });
-    return;
-  }
-  res.json({ ok: true, tableId: matched.id });
-});
-
-app.post('/api/hotel/verify-code', (req, res) => {
-  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-  if (!code || code !== hotelGuard.hotelDiningCode) {
-    res.status(403).json({
-      error:
-        'Incorrect table dining code. Check the card on your table or ask a Swad Sangwari waiter.',
-    });
-    return;
-  }
-  res.json({ ok: true });
-});
-
-app.post('/api/hotel/verify-location', (req, res) => {
-  const lat = Number(req.body?.lat);
-  const lng = Number(req.body?.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    res.status(400).json({ error: 'Valid GPS coordinates are required.' });
-    return;
-  }
-  const dist = Math.round(
-    distanceMeters(lat, lng, hotelGuard.hotelLat, hotelGuard.hotelLng)
-  );
-  if (dist > hotelGuard.hotelRadiusMeters) {
-    const formattedDist =
-      dist >= 1000 ? `${(dist / 1000).toFixed(1)} km` : `${dist} m`;
-    res.status(403).json({
-      error: `You appear to be ${formattedDist} away from Swad Sangwari. Only guests inside the hotel can place orders.`,
-      distanceMeters: dist,
-    });
-    return;
-  }
-  const passToken = generateToken(16);
-  validGpsPasses.set(passToken, Date.now() + 4 * 60 * 60 * 1000);
-  res.json({ ok: true, passToken, distanceMeters: dist });
-});
-
 // Staff Portal PIN endpoints (Rate-limited against guessing)
 const pinAttempts = new Map<string, { count: number; lockUntil: number }>();
 
@@ -1443,7 +1163,6 @@ app.post('/api/staff/logout-all', (req, res) => {
   res.json({ ok: true });
 });
 
-// Staff Hotel Guard & Anti-Prank Controls
 function requireStaffToken(
   req: express.Request,
   res: express.Response
@@ -1458,75 +1177,6 @@ function requireStaffToken(
   }
   return true;
 }
-
-app.get('/api/staff/hotel-guard', (req, res) => {
-  if (!requireStaffToken(req, res)) return;
-  res.json(hotelGuard);
-});
-
-app.patch('/api/staff/hotel-guard', (req, res) => {
-  if (!requireStaffToken(req, res)) return;
-  const {
-    inHotelOnlyMode,
-    allowOnlineTakeawayDelivery,
-    hotelDiningCode,
-    hotelLat,
-    hotelLng,
-    hotelRadiusMeters,
-    regenerateCode,
-    rotateTableTokens,
-    clearBlockedLogs,
-  } = req.body as {
-    inHotelOnlyMode?: boolean;
-    allowOnlineTakeawayDelivery?: boolean;
-    hotelDiningCode?: string;
-    hotelLat?: number;
-    hotelLng?: number;
-    hotelRadiusMeters?: number;
-    regenerateCode?: boolean;
-    rotateTableTokens?: boolean;
-    clearBlockedLogs?: boolean;
-  };
-
-  if (typeof inHotelOnlyMode === 'boolean') {
-    hotelGuard.inHotelOnlyMode = inHotelOnlyMode;
-  }
-  if (typeof allowOnlineTakeawayDelivery === 'boolean') {
-    hotelGuard.allowOnlineTakeawayDelivery = allowOnlineTakeawayDelivery;
-  }
-  if (typeof hotelDiningCode === 'string' && /^\d{4,6}$/.test(hotelDiningCode.trim())) {
-    hotelGuard.hotelDiningCode = hotelDiningCode.trim();
-  }
-  if (regenerateCode) {
-    hotelGuard.hotelDiningCode = String(1000 + Math.floor(Math.random() * 9000));
-  }
-  if (typeof hotelLat === 'number' && Number.isFinite(hotelLat)) {
-    hotelGuard.hotelLat = hotelLat;
-  }
-  if (typeof hotelLng === 'number' && Number.isFinite(hotelLng)) {
-    hotelGuard.hotelLng = hotelLng;
-  }
-  if (
-    typeof hotelRadiusMeters === 'number' &&
-    Number.isFinite(hotelRadiusMeters) &&
-    hotelRadiusMeters >= 50 &&
-    hotelRadiusMeters <= 5000
-  ) {
-    hotelGuard.hotelRadiusMeters = Math.round(hotelRadiusMeters);
-  }
-  if (rotateTableTokens) {
-    for (const t of state.tables) {
-      hotelGuard.tableTokens[t.id] = generateToken(6);
-    }
-  }
-  if (clearBlockedLogs) {
-    hotelGuard.blockedAttempts = [];
-  }
-
-  saveHotelGuard(hotelGuard);
-  broadcast({ type: 'hotel:policy', payload: getPublicHotelPolicy() });
-  res.json(hotelGuard);
-});
 
 // Table Games Leaderboard Backend APIs
 app.get('/api/games/leaderboard', (_req, res) => {

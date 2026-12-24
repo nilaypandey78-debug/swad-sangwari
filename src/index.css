@@ -59,6 +59,8 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
   }
 
   html.lenis,
@@ -75,13 +77,55 @@
     color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
   }
 
   button,
   a,
   [role="button"] {
     cursor: pointer;
+    touch-action: manipulation;
   }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.gold-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--primary) 55%, transparent) transparent;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.gold-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.gold-scrollbar::-webkit-scrollbar-track {
+  background: oklch(14% 0.008 45 / 0.45);
+  border-radius: 9999px;
+}
+
+.gold-scrollbar::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--primary) 52%, transparent);
+  border-radius: 9999px;
+  border: 1px solid oklch(14% 0.008 45 / 0.45);
+}
+
+.gold-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 .font-display {
@@ -211,8 +255,8 @@
 .qty-pill button {
   border-radius: 9999px;
   place-items: center;
-  width: 2.1rem;
-  height: 2.1rem;
+  width: 2.25rem;
+  height: 2.25rem;
   transition: background-color 0.16s ease;
   display: grid;
 }
@@ -245,8 +289,14 @@
   color: var(--foreground);
   border-radius: 0.75rem;
   padding: 0.75rem 1rem;
-  font-size: 0.9375rem;
+  font-size: 1rem;
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+@media (min-width: 640px) {
+  .field {
+    font-size: 0.9375rem;
+  }
 }
 
 .field:focus {

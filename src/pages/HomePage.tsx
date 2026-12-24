@@ -398,7 +398,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
         <motion.div
           style={{ y: heroContentY, opacity: heroContentOpacity }}
-          className="relative mx-auto w-full max-w-7xl px-4 pt-28 pb-20 sm:px-6"
+          className="relative mx-auto w-full max-w-7xl px-4 pt-24 pb-16 sm:px-6 sm:pt-28 sm:pb-20"
         >
           <div className="max-w-3xl space-y-6">
             <motion.div
@@ -447,12 +447,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.34, ease: [0.16, 1, 0.3, 1] }}
-              className="flex flex-wrap items-center gap-4 pt-2"
+              className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4"
             >
               <button
                 type="button"
                 onClick={() => onNavigate('/menu')}
-                className="btn-gold"
+                className="btn-gold w-full sm:w-auto"
               >
                 <span>Order Now</span>
                 <ArrowRight className="h-4 w-4" />
@@ -460,7 +460,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <button
                 type="button"
                 onClick={() => scrollToTarget('#menu-showcase')}
-                className="btn-ghost-gold"
+                className="btn-ghost-gold w-full sm:w-auto"
               >
                 <span>Explore Menu</span>
               </button>
@@ -488,7 +488,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 ·
               </span>
               <span className="text-[var(--foreground)]/90">
-                Online Delivery, Pickup &amp; Table QR
+                Self Pickup &amp; Table QR
               </span>
             </motion.div>
           </div>
@@ -500,7 +500,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           style={{ opacity: scrollCueOpacity }}
           animate={{ y: [0, 6, 0] }}
           transition={{ duration: 2.1, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute bottom-6 left-1/2 -translate-x-1/2 inline-flex flex-col items-center gap-1 text-[11px] font-medium tracking-[0.2em] uppercase text-[var(--primary)]/90 hover:text-[var(--primary)]"
+          className="absolute bottom-5 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-1 text-[11px] font-medium tracking-[0.2em] uppercase text-[var(--primary)]/90 hover:text-[var(--primary)] sm:inline-flex"
           aria-label="Scroll down to explore highlights"
         >
           <span>Scroll</span>
@@ -593,7 +593,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true, amount: 0.25 }}
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-wrap items-center gap-2"
+            className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible"
             role="tablist"
             aria-label="Filter signature menu by cuisine"
           >
@@ -667,7 +667,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                     )}
                   </div>
 
-                  <div className="mt-5 flex items-end justify-between gap-3 border-t border-[var(--border)] pt-4">
+                  <div className="mt-5 flex flex-col gap-3 border-t border-[var(--border)] pt-4 sm:flex-row sm:items-end sm:justify-between">
                     <span className="font-display text-2xl font-semibold text-[var(--primary)] tabular-nums">
                       {item.prices.map((p) => `₹${p}`).join(' / ')}
                     </span>
@@ -1308,12 +1308,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-3 pt-1">
+            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap">
               <a
                 href="https://wa.me/918103777209?text=Namaste%20Swad%20Sangwari!%20I%20would%20like%20to%20place%20an%20order."
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-gold"
+                className="btn-gold w-full sm:w-auto"
               >
                 <MessageCircle className="h-4 w-4" />
                 <span>Order on WhatsApp</span>
@@ -1322,7 +1322,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 href="https://maps.google.com/?q=Sector+28+Mini+Market+Balak+Chowk+Nawagaon+Nava+Raipur+Chhattisgarh+492018"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-ghost-gold"
+                className="btn-ghost-gold w-full sm:w-auto"
               >
                 <Navigation className="h-4 w-4" />
                 <span>Get Directions</span>

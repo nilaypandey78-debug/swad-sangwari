@@ -34,65 +34,67 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
     item.prices[selectedPortion] + (activeSplit ? SOUP_SPLIT_BOWL_FEE : 0);
 
   return (
-    <div className="flex flex-col items-end gap-1.5 shrink-0">
-      {hasMultiplePortions && (
-        <div
-          className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]"
-          role="group"
-          aria-label={`Portion size for ${item.name}`}
-        >
-          {item.prices.map((price, idx) => {
-            const label = item.portionLabels?.[idx] || (idx === 0 ? 'Full' : 'Half');
-            const active = selectedPortion === idx;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setSelectedPortion(idx)}
-                className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
-                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                }`}
-              >
-                {label} ₹{price}
-              </button>
-            );
-          })}
-        </div>
-      )}
+    <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-col sm:items-end sm:gap-1.5 shrink-0 w-full sm:w-auto">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {hasMultiplePortions && (
+          <div
+            className="inline-flex flex-wrap items-center rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]"
+            role="group"
+            aria-label={`Portion size for ${item.name}`}
+          >
+            {item.prices.map((price, idx) => {
+              const label = item.portionLabels?.[idx] || (idx === 0 ? 'Full' : 'Half');
+              const active = selectedPortion === idx;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setSelectedPortion(idx)}
+                  className={`min-h-[30px] rounded px-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  {label} ₹{price}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-      {splittableSoup && (
-        <div
-          className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]"
-          role="group"
-          aria-label={`Bowl option for ${item.name}`}
-        >
-          <button
-            type="button"
-            onClick={() => setSplitBowl(false)}
-            className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap shrink-0 ${
-              !splitBowl
-                ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
-                : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            }`}
+        {splittableSoup && (
+          <div
+            className="inline-flex flex-wrap items-center rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]"
+            role="group"
+            aria-label={`Bowl option for ${item.name}`}
           >
-            1 Bowl ₹{item.prices[selectedPortion]}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSplitBowl(true)}
-            className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap shrink-0 ${
-              splitBowl
-                ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
-                : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            }`}
-            title="Divide single soup into 2 half bowls (+₹20)"
-          >
-            2 Bowls (1/2) ₹{item.prices[selectedPortion] + SOUP_SPLIT_BOWL_FEE}
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setSplitBowl(false)}
+              className={`min-h-[30px] rounded px-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 ${
+                !splitBowl
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              1 Bowl ₹{item.prices[selectedPortion]}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSplitBowl(true)}
+              className={`min-h-[30px] rounded px-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 ${
+                splitBowl
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
+                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+              title="Divide single soup into 2 half bowls (+₹20)"
+            >
+              2 Bowls (1/2) ₹{item.prices[selectedPortion] + SOUP_SPLIT_BOWL_FEE}
+            </button>
+          </div>
+        )}
+      </div>
 
       {qty > 0 ? (
         <motion.div
@@ -100,7 +102,7 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
           initial={{ opacity: 0.7, scale: 0.92 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-          className="qty-pill"
+          className="qty-pill ml-auto sm:ml-0"
           role="group"
           aria-label={`${item.name} quantity`}
         >
@@ -130,7 +132,7 @@ export function DishAddControl({ item, compact = false }: DishAddControlProps) {
           whileTap={{ scale: 0.94 }}
           transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
           onClick={() => addToCart(item, selectedPortion, activeSplit)}
-          className={compact ? 'btn-gold-sm' : 'btn-gold-sm'}
+          className={`${compact ? 'btn-gold-sm' : 'btn-gold-sm'} ml-auto sm:ml-0`}
           aria-label={`Add ${item.name}${activeSplit ? ' divided in 2 bowls' : ''} for ₹${activePrice} to cart`}
         >
           <Plus className="h-4 w-4" />

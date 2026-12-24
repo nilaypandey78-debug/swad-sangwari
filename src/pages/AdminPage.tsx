@@ -12,7 +12,6 @@ import {
   Gamepad2,
   LayoutGrid,
   Lock,
-  MapPin,
   Pencil,
   Plus,
   Printer,
@@ -20,8 +19,6 @@ import {
   Receipt,
   RefreshCw,
   Search,
-  ShieldAlert,
-  ShieldCheck,
   Star,
   Trash2,
   Trophy,
@@ -29,7 +26,7 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   downloadAllTablesQrSheetPng,
   downloadPrintableTableCardPng,
@@ -37,19 +34,18 @@ import {
   QrCodeGraphic,
 } from '../components/QrCodeGraphic.tsx';
 import { WaiterOrderPad } from '../components/WaiterOrderPad.tsx';
-import { STAFF_TOKEN_KEY, useRestaurant } from '../context/RestaurantContext.tsx';
+import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type {
   MenuItem,
   Order,
   OrderSource,
   OrderStatus,
   OrderType,
-  StaffHotelGuardState,
   TableInfo,
   TableStatus,
 } from '../types.ts';
 
-type AdminTab = 'orders' | 'waiter' | 'tables' | 'menu' | 'guard' | 'community';
+type AdminTab = 'orders' | 'waiter' | 'tables' | 'menu' | 'community';
 
 interface AdminPageProps {
   onNavigate: (path: string) => void;
@@ -159,7 +155,6 @@ export function AdminPage({
     updateMenuItem,
     bulkUpdateStock,
     deleteMenuItem,
-    latestBlockedAttempt,
     reviews,
     leaderboard,
     deleteReview,
@@ -168,104 +163,10 @@ export function AdminPage({
 
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [waiterPrefillTableId, setWaiterPrefillTableId] = useState<string | null>(null);
-  const [guardState, setGuardState] = useState<StaffHotelGuardState | null>(null);
-  const [guardMsg, setGuardMsg] = useState('');
-  const [guardBusy, setGuardBusy] = useState(false);
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
-
-  const getStaffHeaders = () => {
-    let tok = '';
-    try {
-      tok = sessionStorage.getItem(STAFF_TOKEN_KEY) || '';
-    } catch {
-      tok = '';
-    }
-    return {
-      'Content-Type': 'application/json',
-      ...(tok ? { 'x-staff-token': tok } : {}),
-    };
-  };
-
-  const fetchGuardState = useCallback(async () => {
-    try {
-      const res = await fetch('/api/staff/hotel-guard', {
-        headers: getStaffHeaders(),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as StaffHotelGuardState;
-        setGuardState(data);
-      }
-    } catch {
-      // Ignore transient error
-    }
-  }, []);
-
-  useEffect(() => {
-    void fetchGuardState();
-  }, [fetchGuardState, tables.length]);
-
-  useEffect(() => {
-    if (!latestBlockedAttempt) return;
-    setGuardState((prev) => {
-      if (!prev) return prev;
-      if (prev.blockedAttempts.some((a) => a.id === latestBlockedAttempt.id)) {
-        return prev;
-      }
-      return {
-        ...prev,
-        blockedAttempts: [latestBlockedAttempt, ...prev.blockedAttempts].slice(
-          0,
-          30
-        ),
-      };
-    });
-  }, [latestBlockedAttempt]);
-
-  const patchGuard = async (payload: Record<string, unknown>, message?: string) => {
-    setGuardBusy(true);
-    setGuardMsg('');
-    try {
-      const res = await fetch('/api/staff/hotel-guard', {
-        method: 'PATCH',
-        headers: getStaffHeaders(),
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        const updated = (await res.json()) as StaffHotelGuardState;
-        setGuardState(updated);
-        if (message) {
-          setGuardMsg(message);
-          setTimeout(() => setGuardMsg(''), 3500);
-        }
-      }
-    } finally {
-      setGuardBusy(false);
-    }
-  };
-
-  const handleSetCurrentLocationAsHotel = () => {
-    if (!('geolocation' in navigator)) {
-      setGuardMsg('GPS geolocation is not available in this browser.');
-      return;
-    }
-    setGuardBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        void patchGuard(
-          { hotelLat: pos.coords.latitude, hotelLng: pos.coords.longitude },
-          `Hotel GPS updated to ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}.`
-        );
-      },
-      () => {
-        setGuardBusy(false);
-        setGuardMsg('Could not read your GPS coordinates. Allow location access first.');
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
-  };
 
   // Orders filters
   const [orderStatusFilter, setOrderStatusFilter] = useState<'active' | 'all' | OrderStatus>('active');
@@ -432,10 +333,8 @@ export function AdminPage({
   }, [items, menuSearch, menuCatFilter, menuStockFilter]);
 
   const getTableQrUrl = (tableId: string) => {
-    const token = guardState?.tableTokens?.[tableId];
-    const query = token ? `table=${tableId}&k=${token}` : `table=${tableId}`;
-    if (typeof window === 'undefined') return `/menu?${query}`;
-    return `${window.location.origin}/menu?${query}`;
+    if (typeof window === 'undefined') return `/menu?table=${tableId}`;
+    return `${window.location.origin}/menu?table=${tableId}`;
   };
 
   const handleCopyUrl = async (url: string) => {
@@ -538,7 +437,6 @@ export function AdminPage({
         tableLabel: table.label,
         zone: table.zone,
         capacity: table.capacity,
-        diningCode: guardState?.hotelDiningCode,
       });
     } finally {
       setQrDownloadingId(null);
@@ -555,7 +453,6 @@ export function AdminPage({
           tableLabel: t.label,
           zone: t.zone,
           capacity: t.capacity,
-          diningCode: guardState?.hotelDiningCode,
         }))
       );
     } finally {
@@ -610,11 +507,6 @@ export function AdminPage({
                 <p className="text-sm font-semibold">
                   Scan with phone camera to order
                 </p>
-                {guardState && (
-                  <p className="mt-1 text-xs font-bold uppercase tracking-wider text-stone-700">
-                    Table Card Code: {guardState.hotelDiningCode}
-                  </p>
-                )}
                 <p className="mt-1 text-[11px] text-stone-500 break-all">
                   {getTableQrUrl(t.id)}
                 </p>
@@ -625,13 +517,13 @@ export function AdminPage({
       )}
 
       {/* Main Admin Workspace (Hidden while printing all QRs) */}
-      <div className="no-print flex min-h-screen flex-col lg:flex-row">
+      <div className="no-print flex min-h-[100dvh] flex-col lg:flex-row">
         {/* Sidebar */}
         <aside className="w-full shrink-0 border-b border-[var(--border)] bg-[var(--card)] lg:w-64 lg:border-r lg:border-b-0">
           <div className="flex h-full flex-col justify-between p-4 sm:p-5">
             <div>
               <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <span className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/65 bg-[#191919]">
                     <img
                       src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
@@ -639,8 +531,8 @@ export function AdminPage({
                       className="h-full w-full scale-[1.06] object-cover"
                     />
                   </span>
-                  <div>
-                    <p className="font-display text-lg font-semibold leading-tight">
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-lg font-semibold leading-tight">
                       Swad Sangwari
                     </p>
                     <p className="text-[11px] text-[var(--muted-foreground)]">
@@ -648,10 +540,42 @@ export function AdminPage({
                     </p>
                   </div>
                 </div>
+
+                {/* Mobile quick actions (desktop uses sidebar footer) */}
+                <div className="flex items-center gap-1.5 shrink-0 lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/staff')}
+                    className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] hover:border-[var(--primary)]"
+                    title="Staff Portal Hub"
+                    aria-label="Staff Portal Hub"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </button>
+                  {onLock && (
+                    <button
+                      type="button"
+                      onClick={onLock}
+                      className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)]"
+                      title="Lock Terminal"
+                      aria-label="Lock Terminal"
+                    >
+                      <Lock className="h-4 w-4" />
+                    </button>
+                  )}
+                  <a
+                    href="/"
+                    className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--border)] bg-[var(--background)] text-[var(--primary)] hover:border-[var(--primary)]"
+                    title="Customer Website"
+                    aria-label="Customer Website"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                </div>
               </div>
 
               <nav
-                className="mt-4 flex flex-row gap-1.5 overflow-x-auto lg:flex-col"
+                className="no-scrollbar mt-4 flex flex-row gap-1.5 overflow-x-auto snap-x pb-0.5 lg:flex-col lg:overflow-visible lg:pb-0"
                 aria-label="Admin sections"
               >
                 <button
@@ -733,32 +657,6 @@ export function AdminPage({
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('guard')}
-                  className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    activeTab === 'guard'
-                      ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold'
-                      : 'text-[var(--muted-foreground)] hover:bg-[var(--background)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>Hotel Guard</span>
-                  </span>
-                  {guardState && guardState.blockedAttempts.length > 0 && (
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 text-xs font-bold tabular-nums ${
-                        activeTab === 'guard'
-                          ? 'bg-[var(--primary-foreground)]/15 text-[var(--primary-foreground)]'
-                          : 'bg-rose-500/20 text-rose-300'
-                      }`}
-                    >
-                      {guardState.blockedAttempts.length}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setActiveTab('community')}
                   className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                     activeTab === 'community'
@@ -816,7 +714,7 @@ export function AdminPage({
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 px-4 py-6 sm:px-8">
+        <main className="flex-1 px-4 py-5 sm:px-8 sm:py-6">
           {/* Top Breadcrumb Bar */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-5">
             <div>
@@ -830,8 +728,6 @@ export function AdminPage({
                     ? 'Waiter Order Terminal'
                     : activeTab === 'tables'
                     ? 'Tables & QR Codes'
-                    : activeTab === 'guard'
-                    ? 'Hotel Guard & Anti-Prank'
                     : activeTab === 'community'
                     ? 'Reviews & Games'
                     : 'Menu Manager'}
@@ -844,8 +740,6 @@ export function AdminPage({
                   ? 'Waiter Order Pad'
                   : activeTab === 'tables'
                   ? 'Real-Time Table Floor & QR Studio'
-                  : activeTab === 'guard'
-                  ? 'In-Hotel Guard & Anti-Prank Shield'
                   : activeTab === 'community'
                   ? 'Guest Reviews & Table Leaderboard'
                   : 'Menu Items & Availability'}
@@ -975,7 +869,6 @@ export function AdminPage({
                     <option value="all">All Channels</option>
                     <option value="dine-in">Dine-In</option>
                     <option value="takeaway">Self Pickup</option>
-                    <option value="delivery">Delivery</option>
                   </select>
 
                   <div className="relative">
@@ -1007,8 +900,8 @@ export function AdminPage({
                     No orders in this queue
                   </h2>
                   <p className="mx-auto max-w-md text-sm text-[var(--muted-foreground)]">
-                    When a guest scans a table QR code or places a pickup/delivery
-                    order, it appears here instantaneously.
+                    When a guest scans a table QR code or places a pickup order,
+                    it appears here instantaneously.
                   </p>
                   <button
                     type="button"
@@ -1034,9 +927,7 @@ export function AdminPage({
                                 <span className="font-semibold text-[var(--primary)]">
                                   {order.type === 'dine-in'
                                     ? order.tableLabel || 'Dine-In'
-                                    : order.type === 'takeaway'
-                                    ? 'Self Pickup'
-                                    : 'Home Delivery'}
+                                    : 'Self Pickup'}
                                 </span>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-medium text-[var(--foreground)]/85">
@@ -1065,23 +956,15 @@ export function AdminPage({
                           </div>
 
                           {(order.customerPhone ||
-                            order.address ||
                             order.pickupTime ||
-                            order.deliveryZone ||
                             order.paymentMethod) && (
                             <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">
                               {[
                                 order.customerPhone,
                                 order.pickupTime,
-                                order.deliveryZone,
-                                order.paymentMethod === 'upi_on_delivery'
-                                  ? 'UPI on Delivery'
-                                  : order.paymentMethod === 'cash_on_delivery'
-                                  ? 'Cash on Delivery'
-                                  : order.paymentMethod === 'pay_at_counter'
+                                order.paymentMethod === 'pay_at_counter'
                                   ? 'Pay at Counter'
                                   : undefined,
-                                order.address,
                               ]
                                 .filter(Boolean)
                                 .join(' · ')}
@@ -1358,23 +1241,23 @@ export function AdminPage({
           {/* TAB 3: MENU MANAGER */}
           {activeTab === 'menu' && (
             <section className="mt-6 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-64">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <div className="relative w-full sm:w-64">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                     <input
                       type="search"
                       value={menuSearch}
                       onChange={(e) => setMenuSearch(e.target.value)}
                       placeholder="Search menu items…"
-                      className="field pl-9 pr-3 py-2 text-xs"
+                      className="field pl-9 pr-3 py-2 text-sm sm:text-xs"
                     />
                   </div>
 
                   <select
                     value={menuCatFilter}
                     onChange={(e) => setMenuCatFilter(e.target.value)}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)]"
+                    className="flex-1 min-w-[140px] sm:flex-none rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)] min-h-[38px]"
                   >
                     <option value="all">All Categories ({categories.length})</option>
                     {categories.map((c) => (
@@ -1389,7 +1272,7 @@ export function AdminPage({
                     onChange={(e) =>
                       setMenuStockFilter(e.target.value as 'all' | 'in' | 'out')
                     }
-                    className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)]"
+                    className="flex-1 min-w-[140px] sm:flex-none rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)] min-h-[38px]"
                   >
                     <option value="all">All Stock States ({items.length})</option>
                     <option value="in">
@@ -1542,7 +1425,119 @@ export function AdminPage({
                 )}
               </div>
 
-              <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+              {/* Mobile Touch-Friendly Dish Cards */}
+              <div className="space-y-2.5 md:hidden">
+                {filteredMenuItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`rounded-2xl border p-3.5 transition-colors ${
+                      !item.available
+                        ? 'border-rose-500/35 bg-rose-950/15'
+                        : 'border-[var(--border)] bg-[var(--card)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`font-medium leading-snug ${
+                            !item.available
+                              ? 'line-through opacity-70 text-[var(--muted-foreground)]'
+                              : 'text-[var(--foreground)]'
+                          }`}
+                        >
+                          {item.name}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                          {item.categoryName}
+                        </p>
+                        {item.description && (
+                          <p className="mt-1 line-clamp-2 text-xs text-[var(--muted-foreground)]/90">
+                            {item.description}
+                          </p>
+                        )}
+                      </div>
+                      <p className="shrink-0 text-sm font-semibold text-[var(--primary)] tabular-nums">
+                        {item.prices.map((p) => `₹${p}`).join(' / ')}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-2.5">
+                      <button
+                        type="button"
+                        disabled={stockBusy || stockUpdatingId === item.id}
+                        onClick={() =>
+                          void handleToggleItemStock(item, !item.available)
+                        }
+                        aria-pressed={!item.available}
+                        aria-label={`${item.name} is ${item.available ? 'In Stock' : 'Out of Stock'}. Tap to toggle.`}
+                        className={`inline-flex min-h-[38px] min-w-[116px] items-center justify-center rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap touch-manipulation active:scale-95 disabled:opacity-60 ${
+                          item.available
+                            ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
+                            : 'border-rose-500/40 bg-rose-950/30 text-rose-300'
+                        }`}
+                      >
+                        {stockUpdatingId === item.id
+                          ? 'Saving…'
+                          : item.available
+                            ? 'In Stock'
+                            : 'Out of Stock'}
+                      </button>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateMenuItem(item.id, { popular: !item.popular })
+                          }
+                          aria-label={`Toggle popular status for ${item.name}`}
+                          className={`inline-grid h-9 w-9 place-items-center rounded-xl border transition-colors ${
+                            item.popular
+                              ? 'border-[var(--primary)]/40 text-[var(--primary)] bg-[var(--primary)]/15'
+                              : 'border-[var(--border)] text-[var(--muted-foreground)]'
+                          }`}
+                        >
+                          <Star
+                            className="h-4 w-4"
+                            fill={item.popular ? 'currentColor' : 'none'}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditDishModal(item)}
+                          className="inline-grid h-9 w-9 place-items-center rounded-xl border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--primary)]"
+                          aria-label={`Edit ${item.name}`}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        {confirmDeleteId === item.id ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteMenuItem(item.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="min-h-[36px] rounded-xl bg-rose-600 px-3 py-1 text-xs font-semibold text-white"
+                          >
+                            Confirm
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(item.id)}
+                            className="inline-grid h-9 w-9 place-items-center rounded-xl border border-[var(--border)] text-[var(--muted-foreground)] hover:text-rose-400"
+                            aria-label={`Delete ${item.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop / Tablet Table */}
+              <div className="hidden md:block overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-[var(--border)] text-xs text-[var(--muted-foreground)]">
@@ -1664,276 +1659,6 @@ export function AdminPage({
                     ))}
                   </tbody>
                 </table>
-              </div>
-            </section>
-          )}
-
-          {/* TAB 5: IN-HOTEL GUARD & ANTI-PRANK SHIELD */}
-          {activeTab === 'guard' && guardState && (
-            <section className="mt-6 space-y-6">
-              {guardMsg && (
-                <p className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-300">
-                  {guardMsg}
-                </p>
-              )}
-
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {/* Rule Toggles & Dining Code */}
-                <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h2 className="font-display text-2xl font-semibold">
-                        Order Protection Rules
-                      </h2>
-                      <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                        Rejects orders placed online for fun by visitors outside
-                        the restaurant.
-                      </p>
-                    </div>
-                    <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-400" />
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5">
-                      <div>
-                        <p className="text-sm font-semibold">
-                          In-Hotel Only Protection (Dine-In)
-                        </p>
-                        <p className="text-xs text-[var(--muted-foreground)]">
-                          Require physical table QR scan, GPS at hotel, or
-                          table card code
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={guardBusy}
-                        onClick={() =>
-                          void patchGuard(
-                            { inHotelOnlyMode: !guardState.inHotelOnlyMode },
-                            `In-Hotel Only Mode ${
-                              !guardState.inHotelOnlyMode ? 'enabled' : 'disabled'
-                            }.`
-                          )
-                        }
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          guardState.inHotelOnlyMode
-                            ? 'bg-emerald-600 text-white'
-                            : 'border border-[var(--border)] text-[var(--muted-foreground)]'
-                        }`}
-                      >
-                        {guardState.inHotelOnlyMode ? 'ON (Protected)' : 'OFF'}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5">
-                      <div>
-                        <p className="text-sm font-semibold">
-                          Allow Remote Online Pickup / Delivery
-                        </p>
-                        <p className="text-xs text-[var(--muted-foreground)]">
-                          Enable for website home delivery &amp; pickup (10-digit mobile &amp; address required); turn OFF to pause remote orders
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={guardBusy}
-                        onClick={() =>
-                          void patchGuard(
-                            {
-                              allowOnlineTakeawayDelivery:
-                                !guardState.allowOnlineTakeawayDelivery,
-                            },
-                            `Remote online pickup/delivery ${
-                              !guardState.allowOnlineTakeawayDelivery
-                                ? 'allowed (10-digit mobile required)'
-                                : 'blocked'
-                            }.`
-                          )
-                        }
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          guardState.allowOnlineTakeawayDelivery
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-emerald-950/40 border border-emerald-500/40 text-emerald-300'
-                        }`}
-                      >
-                        {guardState.allowOnlineTakeawayDelivery
-                          ? 'Allowed'
-                          : 'Blocked (Safe)'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Today's In-Hotel Dining Code */}
-                  <div className="rounded-xl border border-[var(--primary)]/35 bg-[var(--background)] p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-medium text-[var(--muted-foreground)]">
-                          Today&apos;s Table Card Dining Code
-                        </p>
-                        <p className="mt-0.5 font-display text-3xl font-bold tracking-[0.25em] text-[var(--primary)] tabular-nums">
-                          {guardState.hotelDiningCode}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={guardBusy}
-                        onClick={() =>
-                          void patchGuard(
-                            { regenerateCode: true },
-                            'New 4-digit table dining code generated.'
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs font-semibold hover:border-[var(--primary)]"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5 text-[var(--primary)]" />
-                        <span>Rotate Code</span>
-                      </button>
-                    </div>
-                    <p className="text-xs text-[var(--muted-foreground)]">
-                      Seated guests who don&apos;t scan a QR can enter this code
-                      from their table card or ask a waiter.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Hotel GPS Geofence & QR Token Rotation */}
-                <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h2 className="font-display text-2xl font-semibold">
-                        Hotel GPS &amp; QR Security
-                      </h2>
-                      <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                        Guests clicking &ldquo;Verify I&apos;m at the Hotel&rdquo;
-                        must be within {guardState.hotelRadiusMeters}m of these
-                        coordinates.
-                      </p>
-                    </div>
-                    <MapPin className="h-5 w-5 shrink-0 text-[var(--primary)]" />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                      <p className="text-[var(--muted-foreground)]">Latitude</p>
-                      <p className="mt-0.5 font-semibold tabular-nums">
-                        {guardState.hotelLat.toFixed(4)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                      <p className="text-[var(--muted-foreground)]">Longitude</p>
-                      <p className="mt-0.5 font-semibold tabular-nums">
-                        {guardState.hotelLng.toFixed(4)}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                      <p className="text-[var(--muted-foreground)]">Radius</p>
-                      <p className="mt-0.5 font-semibold tabular-nums">
-                        {guardState.hotelRadiusMeters} m
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={guardBusy}
-                      onClick={handleSetCurrentLocationAsHotel}
-                      className="btn-gold-sm"
-                    >
-                      <MapPin className="h-3.5 w-3.5" />
-                      <span>Set My Current Location as Hotel</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={guardBusy}
-                      onClick={() =>
-                        void patchGuard(
-                          { rotateTableTokens: true },
-                          'All Table QR secret tokens rotated. Reprint table QRs before placing.'
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2 text-xs font-semibold hover:border-[var(--primary)]"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5 text-[var(--primary)]" />
-                      <span>Rotate Table QR Links</span>
-                    </button>
-                  </div>
-
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-xs text-[var(--muted-foreground)] space-y-1">
-                    <p className="font-semibold text-[var(--foreground)]">
-                      How fake online orders are stopped:
-                    </p>
-                    <p>
-                      1. Public website visitors do not receive secret table QR
-                      tokens (`&amp;k=...`) or the dining code.
-                    </p>
-                    <p>
-                      2. If someone outside the hotel hits Place Order for fun,
-                      the server rejects the order immediately and logs it
-                      below.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Blocked Online Attempts Log */}
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <ShieldAlert className="h-5 w-5 text-rose-400" />
-                    <h2 className="font-display text-2xl font-semibold">
-                      Blocked Outside / Fun Order Attempts (
-                      {guardState.blockedAttempts.length})
-                    </h2>
-                  </div>
-                  {guardState.blockedAttempts.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={guardBusy}
-                      onClick={() =>
-                        void patchGuard(
-                          { clearBlockedLogs: true },
-                          'Blocked attempt log cleared.'
-                        )
-                      }
-                      className="text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                    >
-                      Clear Log
-                    </button>
-                  )}
-                </div>
-
-                {guardState.blockedAttempts.length === 0 ? (
-                  <p className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-6 text-center text-xs text-[var(--muted-foreground)]">
-                    No blocked attempts yet. Any unverified online order from
-                    outside the hotel will appear here automatically without
-                    touching the kitchen queue.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {guardState.blockedAttempts.map((attempt) => (
-                      <div
-                        key={attempt.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-950/15 px-4 py-3 text-xs"
-                      >
-                        <div>
-                          <p className="font-semibold text-rose-200">
-                            {attempt.reason}
-                          </p>
-                          <p className="mt-0.5 text-[var(--muted-foreground)]">
-                            {formatRelativeTime(attempt.timestamp)} · Mode:{' '}
-                            <span className="capitalize">{attempt.orderType}</span>
-                            {attempt.tableId ? ` · Table ${attempt.tableId}` : ''} ·{' '}
-                            {attempt.itemCount} items
-                          </p>
-                        </div>
-                        <span className="font-semibold text-rose-300 tabular-nums">
-                          Blocked ₹{attempt.attemptedTotal}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             </section>
           )}
@@ -2071,7 +1796,7 @@ export function AdminPage({
           onClick={() => setQrModalTable(null)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 text-center space-y-5"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6 text-center space-y-4 sm:space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -2159,19 +1884,13 @@ export function AdminPage({
               </div>
             </div>
 
-            {guardState && (
-              <p className="text-xs font-semibold text-[var(--primary)]">
-                Table Card Code: {guardState.hotelDiningCode}
-              </p>
-            )}
-
             <a
               href={getTableQrUrl(qrModalTable.id)}
               onClick={() => setQrModalTable(null)}
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-2.5 text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)] transition-colors"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              <span>Open Verified Table Menu</span>
+              <span>Open Table Menu</span>
             </a>
           </div>
         </div>
@@ -2187,7 +1906,7 @@ export function AdminPage({
         >
           <form
             onSubmit={handleAddTableSubmit}
-            className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 space-y-4"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -2261,7 +1980,7 @@ export function AdminPage({
         >
           <form
             onSubmit={handleSaveDish}
-            className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

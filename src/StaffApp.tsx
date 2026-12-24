@@ -359,7 +359,7 @@ function StaffPortalShell() {
   if (pinLocked) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-10 text-[var(--foreground)]">
+        <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[var(--background)] px-4 py-8 text-[var(--foreground)]">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -440,7 +440,7 @@ function StaffPortalShell() {
                     key={num}
                     type="button"
                     onClick={() => handleDigitPress(num)}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 font-display text-xl font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] active:scale-95"
+                    className="min-h-[52px] rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 font-display text-xl font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] active:scale-95"
                   >
                     {num}
                   </button>
@@ -451,21 +451,21 @@ function StaffPortalShell() {
                     setPinInput('');
                     setPinError('');
                   }}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 text-xs font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  className="min-h-[52px] rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 text-xs font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 >
                   Clear
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDigitPress('0')}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 font-display text-xl font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] active:scale-95"
+                  className="min-h-[52px] rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 font-display text-xl font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)] active:scale-95"
                 >
                   0
                 </button>
                 <button
                   type="button"
                   onClick={() => setPinInput((p) => p.slice(0, -1))}
-                  className="flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  className="flex min-h-[52px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--background)] py-3 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                   aria-label="Backspace"
                 >
                   <Delete className="h-4 w-4" />
@@ -508,8 +508,7 @@ function StaffPortalShell() {
               initialTab={
                 route.tab === 'tables' ||
                 route.tab === 'menu' ||
-                route.tab === 'waiter' ||
-                route.tab === 'guard'
+                route.tab === 'waiter'
                   ? route.tab
                   : 'orders'
               }
@@ -537,21 +536,21 @@ function StaffPortalShell() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="min-h-screen bg-[var(--background)] text-[var(--foreground)]"
+            className="min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)]"
           >
             {/* Dedicated Staff Portal Top Bar */}
             <header className="border-b border-[var(--border)] bg-[var(--card)]">
-              <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-                <div className="flex items-center gap-3">
-                  <span className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/65 bg-[#191919]">
+              <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[var(--primary)]/65 bg-[#191919] sm:h-11 sm:w-11">
                     <img
                       src="/assets/aistudio/Screenshot_2026-12-13_122017_976c9283.png"
                       alt="Swad Sangwari brand crest"
                       className="h-full w-full scale-[1.06] object-cover"
                     />
                   </span>
-                  <div>
-                    <p className="font-display text-2xl font-semibold leading-none">
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-xl font-semibold leading-none sm:text-2xl">
                       Swad Sangwari · Staff Portal
                     </p>
                     <p className="mt-1 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
@@ -577,7 +576,7 @@ function StaffPortalShell() {
                       setPinUpdateSuccess(false);
                       setShowChangePin(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2 text-xs font-medium text-[var(--foreground)] hover:border-[var(--primary)]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs font-medium text-[var(--foreground)] hover:border-[var(--primary)] sm:px-3.5"
                   >
                     <KeyRound className="h-3.5 w-3.5 text-[var(--primary)]" />
                     <span>Change PIN</span>
@@ -586,7 +585,7 @@ function StaffPortalShell() {
                     type="button"
                     onClick={handleLogoutAllDevices}
                     disabled={signingOutAll}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:border-rose-500/60 hover:text-rose-300 disabled:opacity-50"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:border-rose-500/60 hover:text-rose-300 disabled:opacity-50 sm:px-3.5"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     <span>{signingOutAll ? 'Signing Out…' : 'Sign Out All Devices'}</span>
@@ -594,14 +593,14 @@ function StaffPortalShell() {
                   <button
                     type="button"
                     onClick={lockPortal}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)] sm:px-3.5"
                   >
                     <Lock className="h-3.5 w-3.5" />
                     <span>Lock Screen</span>
                   </button>
                   <a
                     href="/"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2 text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs font-semibold text-[var(--foreground)] hover:border-[var(--primary)] sm:px-3.5"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-[var(--primary)]" />
                     <span>Customer Website</span>
@@ -610,14 +609,14 @@ function StaffPortalShell() {
               </div>
             </header>
 
-            <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6 space-y-10">
+            <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 space-y-8 sm:space-y-10">
               {/* Portal Hero */}
               <div className="max-w-2xl space-y-3">
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--primary)]">
                   <ShieldCheck className="h-4 w-4" />
                   <span>Staff-Only Operations Workspace</span>
                 </p>
-                <h1 className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+                <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-5xl">
                   Choose Your Staff Station
                 </h1>
                 <p className="text-sm leading-relaxed text-[var(--muted-foreground)] sm:text-base">
@@ -775,33 +774,6 @@ function StaffPortalShell() {
                     Open Menu Manager →
                   </span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigate('/staff/admin?tab=guard')}
-                  className="group flex flex-col justify-between rounded-2xl border border-emerald-500/30 bg-[var(--card)] p-6 text-left transition-transform duration-200 hover:-translate-y-0.5 hover:border-[var(--primary)] md:col-span-2"
-                >
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-start gap-4">
-                      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-emerald-500/40 bg-emerald-950/30 text-emerald-400">
-                        <ShieldAlert className="h-6 w-6" />
-                      </div>
-                      <div>
-                        <h2 className="font-display text-3xl font-semibold group-hover:text-[var(--primary)]">
-                          In-Hotel Guard &amp; Anti-Prank Shield
-                        </h2>
-                        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                          Blocks fun/fake orders placed from outside the hotel.
-                          View blocked online attempts, manage Today&apos;s Dining
-                          Code, and set GPS proximity rules.
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-sm font-semibold text-[var(--primary)]">
-                      Open Hotel Guard →
-                    </span>
-                  </div>
-                </button>
               </div>
             </main>
 
@@ -816,7 +788,7 @@ function StaffPortalShell() {
                 <form
                   onSubmit={handleChangePinSubmit}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 space-y-4"
+                  className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6 space-y-4"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">

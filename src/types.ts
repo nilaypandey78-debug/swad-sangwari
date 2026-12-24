@@ -1,11 +1,8 @@
-export type OrderType = 'dine-in' | 'takeaway' | 'delivery';
+export type OrderType = 'dine-in' | 'takeaway';
 
 export type OrderSource = 'customer_qr' | 'customer_web' | 'waiter';
 
-export type PaymentMethod =
-  | 'upi_on_delivery'
-  | 'cash_on_delivery'
-  | 'pay_at_counter';
+export type PaymentMethod = 'pay_at_counter';
 
 export type OrderStatus =
   | 'pending'
@@ -72,43 +69,16 @@ export interface Order {
   tableLabel?: string;
   customerName?: string;
   customerPhone?: string;
-  address?: string;
-  deliveryZone?: string;
   pickupTime?: string;
   paymentMethod?: PaymentMethod;
   notes?: string;
   items: OrderItem[];
   subtotal?: number;
   packagingFee?: number;
-  deliveryFee?: number;
   total: number;
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface HotelPublicPolicy {
-  inHotelOnlyMode: boolean;
-  allowOnlineTakeawayDelivery: boolean;
-  hotelRadiusMeters: number;
-}
-
-export interface BlockedOrderAttempt {
-  id: string;
-  timestamp: string;
-  orderType: OrderType;
-  tableId?: string;
-  reason: string;
-  itemCount: number;
-  attemptedTotal: number;
-}
-
-export interface StaffHotelGuardState extends HotelPublicPolicy {
-  hotelDiningCode: string;
-  hotelLat: number;
-  hotelLng: number;
-  tableTokens: Record<string, string>;
-  blockedAttempts: BlockedOrderAttempt[];
 }
 
 export type GameId = 'catcher' | 'memory_easy' | 'memory_classic' | 'tictactoe';
@@ -151,7 +121,6 @@ export interface RestaurantState {
   items: MenuItem[];
   tables: TableInfo[];
   orders: Order[];
-  hotelPolicy?: HotelPublicPolicy;
   leaderboard?: GamesLeaderboardState;
   reviews?: GuestReview[];
   stats?: RestaurantStats;
@@ -177,8 +146,6 @@ export type WsServerMessage =
   | { type: 'item:updated'; payload: MenuItem }
   | { type: 'item:deleted'; payload: { id: string } }
   | { type: 'items:changed'; payload: MenuItem[] }
-  | { type: 'hotel:policy'; payload: HotelPublicPolicy }
-  | { type: 'hotel:blocked'; payload: BlockedOrderAttempt }
   | { type: 'games:leaderboard'; payload: GamesLeaderboardState }
   | { type: 'review:created'; payload: { review: GuestReview; stats: RestaurantStats } }
   | { type: 'review:deleted'; payload: { id: string; stats: RestaurantStats } };

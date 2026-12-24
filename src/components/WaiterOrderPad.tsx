@@ -431,7 +431,7 @@ export function WaiterOrderPad({
           </div>
 
           {orderType === 'dine-in' ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
               {tables.map((t) => {
                 const active = selectedTableId === t.id;
                 const st = TABLE_STATUS_LABEL[t.status];
@@ -475,8 +475,8 @@ export function WaiterOrderPad({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: Dish Picker */}
         <div className="lg:col-span-7 space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <div className="relative w-full min-w-0 sm:min-w-[200px] sm:flex-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
               <input
                 type="search"
@@ -490,7 +490,7 @@ export function WaiterOrderPad({
             <button
               type="button"
               onClick={() => setHideOutOfStock((v) => !v)}
-              className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[38px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 hideOutOfStock
                   ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)]'
                   : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
@@ -502,7 +502,7 @@ export function WaiterOrderPad({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto snap-x pb-1">
             <button
               type="button"
               onClick={() => setSelectedCategory('popular')}
@@ -571,7 +571,7 @@ export function WaiterOrderPad({
                 return (
                   <div
                     key={item.id}
-                    className={`flex items-center justify-between gap-3 rounded-xl border bg-[var(--card)] px-3.5 py-2.5 transition-colors ${
+                    className={`flex flex-col gap-2.5 rounded-xl border bg-[var(--card)] px-3.5 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:py-2.5 ${
                       !item.available
                         ? 'border-rose-500/30 opacity-75'
                         : 'border-[var(--border)]'
@@ -605,7 +605,7 @@ export function WaiterOrderPad({
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 sm:justify-end">
                       <button
                         type="button"
                         disabled={stockUpdatingId === item.id}
@@ -819,7 +819,7 @@ export function WaiterOrderPad({
                   return (
                     <div
                       key={entry.key}
-                      className={`flex items-center justify-between gap-2 rounded-xl border bg-[var(--background)] px-3 py-2 text-xs ${
+                      className={`flex flex-col gap-2 rounded-xl border bg-[var(--background)] px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:py-2 ${
                         isUnavailable ? 'border-rose-500/45 opacity-80' : 'border-[var(--border)]'
                       }`}
                     >
@@ -860,7 +860,7 @@ export function WaiterOrderPad({
                           </button>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex w-full items-center justify-between gap-2 shrink-0 sm:w-auto sm:justify-end">
                         <div className="qty-pill">
                           <button
                             type="button"
@@ -882,7 +882,7 @@ export function WaiterOrderPad({
                             <Plus className="h-3 w-3" />
                           </button>
                         </div>
-                        <span className="w-12 text-right font-semibold text-[var(--primary)] tabular-nums">
+                        <span className="min-w-12 text-right font-semibold text-[var(--primary)] tabular-nums">
                           ₹{entry.price * entry.quantity}
                         </span>
                       </div>
@@ -964,9 +964,9 @@ export function WaiterOrderPad({
                 {activeSystemOrders.map((ord) => (
                   <div
                     key={ord.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-xs sm:flex-nowrap"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-semibold text-[var(--foreground)] truncate">
                         {ord.orderNumber} · {ord.tableLabel || 'Takeaway'}
                         {ord.waiterName ? ` · Waiter ${ord.waiterName}` : ''}

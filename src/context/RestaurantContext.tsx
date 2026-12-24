@@ -19,12 +19,10 @@ import {
 } from '../utils/soupSplit.ts';
 import { getBasePrefix } from '../utils/staffAuth.ts';
 import type {
-  BlockedOrderAttempt,
   CartEntry,
   GameId,
   GamesLeaderboardState,
   GuestReview,
-  HotelPublicPolicy,
   MenuCategory,
   MenuItem,
   Order,
@@ -39,15 +37,6 @@ import type {
   WsServerMessage,
 } from '../types.ts';
 
-export interface HotelVerificationProof {
-  method: 'qr' | 'code' | 'gps';
-  token?: string;
-  code?: string;
-  tableId?: string;
-  passToken?: string;
-  label?: string;
-}
-
 interface PlaceOrderInput {
   type: OrderType;
   source?: OrderSource;
@@ -55,8 +44,6 @@ interface PlaceOrderInput {
   tableId?: string;
   customerName?: string;
   customerPhone?: string;
-  address?: string;
-  deliveryZone?: string;
   pickupTime?: string;
   paymentMethod?: PaymentMethod;
   notes?: string;
@@ -89,14 +76,6 @@ interface RestaurantContextValue {
   setActiveTableId: (tableId: string | null) => void;
   activeTable: TableInfo | null;
   trackedOrderIds: string[];
-  hotelPolicy: HotelPublicPolicy;
-  hotelProof: HotelVerificationProof | null;
-  hotelVerified: boolean;
-  latestBlockedAttempt: BlockedOrderAttempt | null;
-  verifyQrToken: (tableId: string, token: string) => Promise<boolean>;
-  verifyDiningCode: (code: string) => Promise<void>;
-  verifyHotelGps: () => Promise<number>;
-  clearHotelVerification: () => void;
   addToCart: (item: MenuItem, portionIndex?: number, splitBowl?: boolean) => void;
   setCartQty: (key: string, quantity: number) => void;
   toggleCartSoupSplit: (key: string) => void;
@@ -153,7 +132,6 @@ const RestaurantContext = createContext<RestaurantContextValue | null>(null);
 
 const CART_STORAGE_KEY = 'swad_sangwari_cart_v1';
 const TRACKED_ORDERS_KEY = 'swad_sangwari_tracked_orders_v1';
-const HOTEL_PROOF_KEY = 'swad_sangwari_hotel_proof_v1';
 const LOCAL_STOCK_OVERRIDES_KEY = 'swad_local_stock_overrides_v1';
 export const STAFF_TOKEN_KEY = 'swad_staff_token';
 
@@ -184,12 +162,6 @@ function writeLocalStockOverrides(map: Record<string, boolean>): void {
     // Ignore storage quota errors
   }
 }
-
-const DEFAULT_HOTEL_POLICY: HotelPublicPolicy = {
-  inHotelOnlyMode: true,
-  allowOnlineTakeawayDelivery: true,
-  hotelRadiusMeters: 250,
-};
 
 const SEEDED_TABLES: TableInfo[] = INITIAL_TABLES.map((t) => ({
   ...t,
@@ -311,18 +283,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   const [stats, setStats] = useState<RestaurantStats>(DEFAULT_STATS);
   const [isCartOpen, setCartOpen] = useState(false);
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
-  const [hotelPolicy, setHotelPolicy] = useState<HotelPublicPolicy>(DEFAULT_HOTEL_POLICY);
-  const [latestBlockedAttempt, setLatestBlockedAttempt] =
-    useState<BlockedOrderAttempt | null>(null);
-
-  const [hotelProof, setHotelProof] = useState<HotelVerificationProof | null>(() => {
-    try {
-      const saved = sessionStorage.getItem(HOTEL_PROOF_KEY);
-      return saved ? (JSON.parse(saved) as HotelVerificationProof) : null;
-    } catch {
-      return null;
-    }
-  });
 
   const [cart, setCart] = useState<CartEntry[]>(() => {
     try {
@@ -341,18 +301,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       return [];
     }
   });
-
-  useEffect(() => {
-    try {
-      if (hotelProof) {
-        sessionStorage.setItem(HOTEL_PROOF_KEY, JSON.stringify(hotelProof));
-      } else {
-        sessionStorage.removeItem(HOTEL_PROOF_KEY);
-      }
-    } catch {
-      // Ignore storage error
-    }
-  }, [hotelProof]);
 
   useEffect(() => {
     try {
@@ -383,9 +331,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     if (Array.isArray(state.orders)) {
       setOrders(state.orders);
     }
-    if (state.hotelPolicy) {
-      setHotelPolicy(state.hotelPolicy);
-    }
     if (state.leaderboard) {
       setLeaderboard(state.leaderboard);
     }
@@ -397,108 +342,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     }
     setLoading(false);
   }, []);
-
-  const verifyQrToken = useCallback(async (tableId: string, token: string) => {
-    try {
-      const res = await fetch('/api/hotel/verify-qr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tableId, token }),
-      });
-      const data = (await res.json()) as { ok?: boolean; tableId?: string };
-      if (res.ok && data.ok) {
-        setHotelProof({
-          method: 'qr',
-          tableId: data.tableId || tableId,
-          token,
-          label: `Scanned ${data.tableId || tableId} QR`,
-        });
-        return true;
-      }
-    } catch {
-      // Ignore network errors
-    }
-    return false;
-  }, []);
-
-  const verifyDiningCode = useCallback(async (code: string) => {
-    const res = await fetch('/api/hotel/verify-code', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: code.trim() }),
-    });
-    const data = (await res.json()) as { ok?: boolean; error?: string };
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || 'Incorrect table dining code.');
-    }
-    setHotelProof({
-      method: 'code',
-      code: code.trim(),
-      label: 'In-Hotel Dining Code Verified',
-    });
-  }, []);
-
-  const verifyHotelGps = useCallback(async (): Promise<number> => {
-    if (!('geolocation' in navigator)) {
-      throw new Error('GPS location is not supported on this device. Enter your table card code instead.');
-    }
-    const coords = await new Promise<GeolocationCoordinates>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve(pos.coords),
-        (err) => {
-          if (err.code === err.PERMISSION_DENIED) {
-            reject(
-              new Error(
-                'Location permission was denied. Allow location access or enter the 4-digit table code.'
-              )
-            );
-          } else {
-            reject(new Error('Unable to read GPS location. Enter your 4-digit table code instead.'));
-          }
-        },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-      );
-    });
-
-    const res = await fetch('/api/hotel/verify-location', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lat: coords.latitude, lng: coords.longitude }),
-    });
-    const data = (await res.json()) as {
-      ok?: boolean;
-      passToken?: string;
-      distanceMeters?: number;
-      error?: string;
-    };
-    if (!res.ok || !data.ok || !data.passToken) {
-      throw new Error(
-        data.error ||
-          'Your device does not appear to be inside Swad Sangwari.'
-      );
-    }
-    setHotelProof({
-      method: 'gps',
-      passToken: data.passToken,
-      label: 'GPS Verified Inside Hotel',
-    });
-    return data.distanceMeters || 0;
-  }, []);
-
-  const clearHotelVerification = useCallback(() => {
-    setHotelProof(null);
-  }, []);
-
-  // Automatically verify if landed via physical printed Table QR (?table=T1&k=...)
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const k = params.get('k');
-    const match = window.location.pathname.match(/^\/table\/([^/]+)$/i);
-    const tbl = params.get('table') || match?.[1];
-    if (tbl && k) {
-      void verifyQrToken(tbl, k);
-    }
-  }, [verifyQrToken]);
 
   const handleWsMessage = useCallback(
     (msg: WsServerMessage) => {
@@ -562,14 +405,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         }
         case 'items:changed': {
           setItems(msg.payload);
-          break;
-        }
-        case 'hotel:policy': {
-          setHotelPolicy(msg.payload);
-          break;
-        }
-        case 'hotel:blocked': {
-          setLatestBlockedAttempt(msg.payload);
           break;
         }
         case 'games:leaderboard': {
@@ -849,7 +684,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...input,
-          ...(hotelProof ? { verification: hotelProof } : {}),
           items: payloadItems,
         }),
       });
@@ -871,7 +705,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       setCart([]);
       return created;
     },
-    [cart, hotelProof]
+    [cart]
   );
 
   const placeDirectOrder = useCallback(
@@ -1341,14 +1175,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     setActiveTableId,
     activeTable,
     trackedOrderIds,
-    hotelPolicy,
-    hotelProof,
-    hotelVerified: Boolean(hotelProof),
-    latestBlockedAttempt,
-    verifyQrToken,
-    verifyDiningCode,
-    verifyHotelGps,
-    clearHotelVerification,
     addToCart,
     setCartQty,
     toggleCartSoupSplit,

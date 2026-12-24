@@ -60,7 +60,7 @@ export function WelcomeSplash({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, scale: 1.015 }}
           transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          className="no-print fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[var(--background)] px-6 text-center"
+          className="no-print fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[var(--background)] px-5 py-6 text-center"
           role="dialog"
           aria-modal="true"
           aria-label="Welcome to Swad Sangwari"
@@ -84,7 +84,7 @@ export function WelcomeSplash({
             initial={{ opacity: 0, scale: 0.985 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-none absolute inset-3 border border-[var(--primary)]/28 sm:inset-6"
+            className="pointer-events-none absolute inset-2.5 border border-[var(--primary)]/28 sm:inset-6"
           >
             <div className="absolute inset-2 border border-[var(--primary)]/14" />
             <div className="absolute inset-3.5 border border-dotted border-[var(--primary)]/20" />
@@ -99,7 +99,7 @@ export function WelcomeSplash({
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-            className="relative flex w-full max-w-md flex-col items-center rounded-t-[14rem] border border-[var(--primary)]/28 bg-[oklch(18.5%_0.014_36/0.68)] px-8 pt-12 pb-10 shadow-[inset_0_0_60px_oklch(0%_0_0/0.5)] sm:px-12 sm:pt-14 sm:pb-12"
+            className="relative flex w-full max-w-md flex-col items-center rounded-t-[10rem] border border-[var(--primary)]/28 bg-[oklch(18.5%_0.014_36/0.68)] px-6 pt-9 pb-8 shadow-[inset_0_0_60px_oklch(0%_0_0/0.5)] sm:rounded-t-[14rem] sm:px-12 sm:pt-14 sm:pb-12"
           >
             <div
               aria-hidden="true"
