@@ -243,9 +243,10 @@ function StaffPortalShell() {
         tok = '';
       }
       if (tok) {
-        await fetch('/api/staff/logout-all', {
+        await fetch(withBase('/api/staff/logout-all'), {
           method: 'POST',
-          headers: { 'x-staff-token': tok },
+          credentials: 'same-origin',
+          headers: { 'x-staff-token': tok, Accept: 'application/json' },
         });
       }
     } finally {
@@ -312,12 +313,19 @@ function StaffPortalShell() {
           newPin: newPinVal.trim(),
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         ok?: boolean;
         error?: string;
         isDefaultPin?: boolean;
         staffToken?: string;
-      };
+      } = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        setPinUpdateError('Could not reach the live server to update PIN. Please try again.');
+        return;
+      }
       if (!res.ok || !data.ok) {
         setPinUpdateError(data.error || 'Could not update staff PIN.');
         return;

@@ -53,8 +53,25 @@ function generateToken(bytes = 12): string {
   return crypto.randomBytes(bytes).toString('hex');
 }
 
+function safeEquals(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function writeFileAtomic(filePath: string, content: string): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const tmpPath = `${filePath}.tmp`;
+  fs.writeFileSync(tmpPath, content, 'utf-8');
+  fs.renameSync(tmpPath, filePath);
+}
+
 function loadStaffAuth(): StaffAuthData {
-  const fallbackPin = (process.env.STAFF_PIN || '1234').trim() || '1234';
+  const envPinRaw = (process.env.STAFF_PIN || '').trim();
+  const hasValidEnvPin = /^\d{4,6}$/.test(envPinRaw);
+  const fallbackPin = hasValidEnvPin ? envPinRaw : '1234';
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -63,8 +80,9 @@ function loadStaffAuth(): StaffAuthData {
       const parsed = JSON.parse(
         fs.readFileSync(STAFF_AUTH_PATH, 'utf-8')
       ) as Partial<StaffAuthData>;
-      const pin =
-        typeof parsed.pin === 'string' && /^\d{4,6}$/.test(parsed.pin)
+      const pin = hasValidEnvPin
+        ? envPinRaw
+        : typeof parsed.pin === 'string' && /^\d{4,6}$/.test(parsed.pin)
           ? parsed.pin
           : fallbackPin;
       const staffToken =
@@ -72,13 +90,13 @@ function loadStaffAuth(): StaffAuthData {
           ? parsed.staffToken
           : generateToken(16);
       const data = { pin, staffToken };
-      if (!parsed.staffToken) {
-        fs.writeFileSync(STAFF_AUTH_PATH, JSON.stringify(data, null, 2), 'utf-8');
+      if (!parsed.staffToken || parsed.pin !== pin) {
+        writeFileAtomic(STAFF_AUTH_PATH, JSON.stringify(data, null, 2));
       }
       return data;
     }
     const fresh = { pin: fallbackPin, staffToken: generateToken(16) };
-    fs.writeFileSync(STAFF_AUTH_PATH, JSON.stringify(fresh, null, 2), 'utf-8');
+    writeFileAtomic(STAFF_AUTH_PATH, JSON.stringify(fresh, null, 2));
     return fresh;
   } catch (err) {
     console.error('Failed to load staff-auth.json:', err);
@@ -87,10 +105,7 @@ function loadStaffAuth(): StaffAuthData {
 }
 
 function saveStaffAuth(data: StaffAuthData): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  fs.writeFileSync(STAFF_AUTH_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  writeFileAtomic(STAFF_AUTH_PATH, JSON.stringify(data, null, 2));
 }
 
 const staffAuth = loadStaffAuth();
@@ -159,17 +174,26 @@ function loadState(): RestaurantState {
 
 function saveState(state: RestaurantState): void {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(STORE_PATH, JSON.stringify(state, null, 2), 'utf-8');
+    writeFileAtomic(STORE_PATH, JSON.stringify(state, null, 2));
   } catch (err) {
     console.error('Failed to persist store.json:', err);
   }
 }
 
+function computeNextOrderSequence(orders: Order[]): number {
+  let maxSeq = 100;
+  for (const order of orders) {
+    const match = /^SS-(\d+)$/i.exec(order.orderNumber || '');
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return maxSeq + 1;
+}
+
 const state: RestaurantState = loadState();
-let orderSequence = state.orders.length + 101;
+let orderSequence = computeNextOrderSequence(state.orders);
 
 function createSeedLeaderboard(): GamesLeaderboardState {
   const now = new Date().toISOString();
@@ -286,10 +310,7 @@ function loadLeaderboard(): GamesLeaderboardState {
 
 function saveLeaderboard(lb: GamesLeaderboardState): void {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(LEADERBOARD_PATH, JSON.stringify(lb, null, 2), 'utf-8');
+    writeFileAtomic(LEADERBOARD_PATH, JSON.stringify(lb, null, 2));
   } catch (err) {
     console.error('Failed to save games-leaderboard.json:', err);
   }
@@ -349,10 +370,7 @@ function loadReviews(): GuestReview[] {
 
 function saveReviews(list: GuestReview[]): void {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(REVIEWS_PATH, JSON.stringify(list, null, 2), 'utf-8');
+    writeFileAtomic(REVIEWS_PATH, JSON.stringify(list, null, 2));
   } catch (err) {
     console.error('Failed to save reviews.json:', err);
   }
@@ -380,8 +398,15 @@ function computeStats(): RestaurantStats {
 }
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(express.json());
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+app.use(express.json({ limit: '256kb' }));
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -390,7 +415,11 @@ function broadcast(msg: WsServerMessage): void {
   const payload = JSON.stringify(msg);
   for (const client of wss.clients) {
     if (client.readyState === WebSocket.OPEN) {
-      client.send(payload);
+      try {
+        client.send(payload);
+      } catch {
+        // Ignore dropped socket mid-broadcast so HTTP order responses still complete
+      }
     }
   }
 }
@@ -410,10 +439,17 @@ wss.on('connection', (ws) => {
 });
 
 const heartbeat = setInterval(() => {
+  const now = Date.now();
   for (const client of wss.clients) {
     if (client.readyState === WebSocket.OPEN) {
       client.ping();
     }
+  }
+  for (const [key, entry] of publicWriteRateMap.entries()) {
+    if (entry.resetAt <= now) publicWriteRateMap.delete(key);
+  }
+  for (const [key, entry] of pinAttempts.entries()) {
+    if (entry.lockUntil > 0 && entry.lockUntil <= now) pinAttempts.delete(key);
   }
 }, 30000);
 
@@ -519,18 +555,7 @@ app.get('/api/orders/track', (req, res) => {
 
 // Place a new order (QR Dine-In, Online Pickup, or Waiter)
 app.post('/api/orders', (req, res) => {
-  const {
-    type,
-    source,
-    waiterName,
-    tableId,
-    customerName,
-    customerPhone,
-    pickupTime,
-    paymentMethod,
-    notes,
-    items: requestedItems,
-  } = req.body as {
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
     type?: OrderType;
     source?: OrderSource;
     waiterName?: string;
@@ -547,6 +572,18 @@ app.post('/api/orders', (req, res) => {
       quantity: number;
     }>;
   };
+  const {
+    type,
+    source,
+    items: requestedItems,
+    paymentMethod,
+  } = body;
+  const waiterName = typeof body.waiterName === 'string' ? body.waiterName : undefined;
+  const tableId = typeof body.tableId === 'string' ? body.tableId : body.tableId != null ? String(body.tableId) : undefined;
+  const customerName = typeof body.customerName === 'string' ? body.customerName : undefined;
+  const customerPhone = typeof body.customerPhone === 'string' ? body.customerPhone : undefined;
+  const pickupTime = typeof body.pickupTime === 'string' ? body.pickupTime : undefined;
+  const notes = typeof body.notes === 'string' ? body.notes : undefined;
 
   const orderSource: OrderSource =
     source === 'waiter' || source === 'customer_qr' || source === 'customer_web'
@@ -652,7 +689,7 @@ app.post('/api/orders', (req, res) => {
       typeof req.headers['x-staff-token'] === 'string'
         ? req.headers['x-staff-token'].trim()
         : '';
-    if (!providedStaffToken || providedStaffToken !== staffAuth.staffToken) {
+    if (!providedStaffToken || !safeEquals(providedStaffToken, staffAuth.staffToken)) {
       res.status(403).json({
         error: 'Staff authorization required. Please unlock the Staff Portal with your PIN.',
       });
@@ -1081,7 +1118,7 @@ app.get('/api/staff/session', (req, res) => {
     typeof req.headers['x-staff-token'] === 'string'
       ? req.headers['x-staff-token'].trim()
       : '';
-  if (!tok || tok !== staffAuth.staffToken) {
+  if (!tok || !safeEquals(tok, staffAuth.staffToken)) {
     res.status(401).json({ authenticated: false });
     return;
   }
@@ -1106,7 +1143,7 @@ app.post('/api/staff/verify-pin', (req, res) => {
     res.status(400).json({ error: 'Please enter the staff PIN.' });
     return;
   }
-  if (candidate !== staffAuth.pin) {
+  if (!safeEquals(candidate, staffAuth.pin)) {
     const nextCount = (record?.count || 0) + 1;
     if (nextCount >= 5) {
       pinAttempts.set(ipKey, { count: 0, lockUntil: now + 60 * 1000 });
@@ -1137,7 +1174,7 @@ app.put('/api/staff/pin', (req, res) => {
   const newPin =
     typeof req.body?.newPin === 'string' ? req.body.newPin.trim() : '';
 
-  if (currentPin !== staffAuth.pin) {
+  if (!safeEquals(currentPin, staffAuth.pin)) {
     res.status(401).json({ error: 'Current PIN is incorrect.' });
     return;
   }
@@ -1171,7 +1208,7 @@ function requireStaffToken(
     typeof req.headers['x-staff-token'] === 'string'
       ? req.headers['x-staff-token'].trim()
       : '';
-  if (!tok || tok !== staffAuth.staffToken) {
+  if (!tok || !safeEquals(tok, staffAuth.staffToken)) {
     res.status(401).json({ error: 'Staff authentication required.' });
     return false;
   }
@@ -1387,6 +1424,11 @@ app.delete('/api/reviews/:id', (req, res) => {
 });
 
 async function startServer() {
+  // Ensure unknown API routes always return JSON 404 rather than HTML SPA fallback
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -1411,18 +1453,71 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    const sendNoCacheHtml = (res: express.Response, fileName: string) => {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.sendFile(path.join(distDir, fileName));
+    };
+
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          } else if (/[\\/][a-zA-Z0-9_-]+-[a-zA-Z0-9_-]{8,}\.(js|css)$/.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get(['/staff', '/staff/*', '/admin', '/waiter'], (_req, res) => {
-      res.sendFile(path.join(distDir, 'staff.html'));
+      sendNoCacheHtml(res, 'staff.html');
     });
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      sendNoCacheHtml(res, 'index.html');
     });
   }
 
+  // Return clean JSON errors for malformed request bodies or unexpected errors
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+        res.status(400).json({ error: 'Invalid JSON request body.' });
+        return;
+      }
+      console.error('Unhandled server error:', err);
+      if (req.path.startsWith('/api/')) {
+        res.status(500).json({ error: 'Unexpected server error. Please try again.' });
+        return;
+      }
+      res.status(500).send('Something went wrong. Please refresh the page.');
+    }
+  );
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Swad Sangwari server listening on http://localhost:${PORT}`);
+    if (staffAuth.pin === '1234') {
+      console.warn(
+        'Note: Staff Portal is using the default PIN (1234). Set STAFF_PIN in environment secrets or change it in the Staff Portal before sharing live.'
+      );
+    }
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down cleanly...`);
+    clearInterval(heartbeat);
+    wss.close(() => {
+      server.close(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

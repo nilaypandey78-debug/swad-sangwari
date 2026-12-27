@@ -140,6 +140,91 @@ function apiPath(endpoint: string): string {
   return prefix ? `${prefix}${endpoint}` : endpoint;
 }
 
+async function parseJsonBody<T>(res: Response): Promise<{
+  ok: boolean;
+  data: T | null;
+  empty: boolean;
+  isJson: boolean;
+}> {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  const isJson = ct.includes('application/json');
+  const rawText = await res.text();
+  if (!rawText || !rawText.trim()) {
+    return { ok: false, data: null, empty: true, isJson };
+  }
+  try {
+    return { ok: true, data: JSON.parse(rawText) as T, empty: false, isJson };
+  } catch {
+    return { ok: false, data: null, empty: false, isJson };
+  }
+}
+
+async function safeJsonFetch<T>(
+  endpoint: string,
+  init: RequestInit,
+  fallbackError: string
+): Promise<{ res: Response; data: T }> {
+  const url = apiPath(endpoint);
+  const requestInit: RequestInit = {
+    ...init,
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'application/json',
+      ...(init.headers || {}),
+    },
+  };
+
+  let res: Response;
+  try {
+    res = await fetch(url, requestInit);
+  } catch {
+    await new Promise((r) => window.setTimeout(r, 500));
+    try {
+      res = await fetch(url, requestInit);
+    } catch {
+      throw new Error(
+        'Unable to reach the live server. Please check your internet connection and try again.'
+      );
+    }
+  }
+
+  let parsed = await parseJsonBody<T & { error?: string }>(res);
+  const shouldRetry =
+    !parsed.ok &&
+    (res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504 ||
+      parsed.empty ||
+      (res.status !== 404 && res.status !== 405 && !parsed.isJson));
+
+  if (shouldRetry) {
+    await new Promise((r) => window.setTimeout(r, 550));
+    try {
+      res = await fetch(url, requestInit);
+      parsed = await parseJsonBody<T & { error?: string }>(res);
+    } catch {
+      throw new Error(fallbackError);
+    }
+  }
+
+  if (!parsed.ok || parsed.data === null) {
+    if (res.status === 401) {
+      const err = new Error(
+        'Staff session expired. Please unlock again with your PIN.'
+      ) as Error & { status?: number };
+      err.status = 401;
+      throw err;
+    }
+    throw new Error(
+      parsed.empty || !parsed.isJson
+        ? fallbackError
+        : 'Server returned an unexpected response. Please try again.'
+    );
+  }
+
+  return { res, data: parsed.data };
+}
+
 function readLocalStockOverrides(): Record<string, boolean> {
   try {
     const raw = localStorage.getItem(LOCAL_STOCK_OVERRIDES_KEY);
@@ -437,15 +522,43 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     let active = true;
     let apiReachable = false;
     let wsEverOpened = false;
+    let reconnectAttempt = 0;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+    };
+
+    const fetchStateSnapshot = async () => {
+      const r = await fetch(apiPath('/api/state'), {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const ct = r.headers.get('content-type') || '';
+      if (!r.ok || !ct.includes('application/json')) {
+        throw new Error('Static host or non-JSON response');
+      }
+      return (await r.json()) as RestaurantState;
+    };
 
     const connectWs = () => {
       if (!active) return;
+      if (
+        wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN ||
+          wsRef.current.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
       wsRef.current = ws;
 
       ws.onopen = () => {
         wsEverOpened = true;
+        reconnectAttempt = 0;
         if (active) setConnected(true);
       };
 
@@ -459,11 +572,17 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       };
 
       ws.onclose = () => {
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
         if (!active) return;
         setConnected(false);
-        // If running on a static host (e.g. GitHub Pages) with no backend, stop reconnecting
+        // If running on a static host with no backend, stop reconnecting
         if (apiReachable || wsEverOpened) {
-          reconnectTimerRef.current = window.setTimeout(connectWs, 2000);
+          const delayMs = Math.min(15000, 1500 * Math.pow(1.6, reconnectAttempt));
+          reconnectAttempt = Math.min(reconnectAttempt + 1, 6);
+          clearReconnectTimer();
+          reconnectTimerRef.current = window.setTimeout(connectWs, delayMs);
         }
       };
 
@@ -472,15 +591,22 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       };
     };
 
+    const syncWhenAwake = () => {
+      if (!active || document.visibilityState === 'hidden') return;
+      if (!apiReachable && !wsEverOpened) return;
+      fetchStateSnapshot()
+        .then((data) => {
+          if (!active) return;
+          applyFullState(data);
+          connectWs();
+        })
+        .catch(() => {
+          // Keep retry timer handling reconnect when connectivity returns
+        });
+    };
+
     // Initial REST fetch so UI syncs live backend data when server.ts is running
-    fetch(apiPath('/api/state'), { credentials: 'same-origin' })
-      .then((r) => {
-        const ct = r.headers.get('content-type') || '';
-        if (!r.ok || !ct.includes('application/json')) {
-          return Promise.reject(new Error('Static host or non-JSON response'));
-        }
-        return r.json() as Promise<RestaurantState>;
-      })
+    fetchStateSnapshot()
       .then((data: RestaurantState) => {
         if (!active) return;
         apiReachable = true;
@@ -491,12 +617,16 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         if (active) setLoading(false);
       });
 
+    window.addEventListener('online', syncWhenAwake);
+    document.addEventListener('visibilitychange', syncWhenAwake);
+
     return () => {
       active = false;
-      if (reconnectTimerRef.current !== null) {
-        window.clearTimeout(reconnectTimerRef.current);
-      }
+      window.removeEventListener('online', syncWhenAwake);
+      document.removeEventListener('visibilitychange', syncWhenAwake);
+      clearReconnectTimer();
       wsRef.current?.close();
+      wsRef.current = null;
     };
   }, [applyFullState, handleWsMessage]);
 
@@ -679,24 +809,31 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         };
       });
 
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...input,
-          items: payloadItems,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
+      const { res, data } = await safeJsonFetch<{
+        order?: Order;
+        table?: TableInfo;
+        error?: string;
+      }>(
+        '/api/orders',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...input,
+            items: payloadItems,
+          }),
+        },
+        'Could not reach the live ordering server. Please wait a moment and tap Place Order again.'
+      );
+      if (!res.ok || !data.order) {
         throw new Error(data.error || 'Could not place order.');
       }
-      const created = data.order as Order;
+      const created = data.order;
       setOrders((prev) =>
         prev.some((o) => o.id === created.id) ? prev : [created, ...prev]
       );
       if (data.table) {
-        const tbl = data.table as TableInfo;
+        const tbl = data.table;
         setTables((prev) => prev.map((t) => (t.id === tbl.id ? tbl : t)));
       }
       setTrackedOrderIds((prev) =>
@@ -719,24 +856,31 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       } catch {
         staffToken = '';
       }
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(staffToken ? { 'x-staff-token': staffToken } : {}),
+      const { res, data } = await safeJsonFetch<{
+        order?: Order;
+        table?: TableInfo;
+        error?: string;
+      }>(
+        '/api/orders',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(staffToken ? { 'x-staff-token': staffToken } : {}),
+          },
+          body: JSON.stringify(input),
         },
-        body: JSON.stringify(input),
-      });
-      const data = await res.json();
-      if (!res.ok) {
+        'Could not reach the live ordering server. Please wait a moment and try again.'
+      );
+      if (!res.ok || !data.order) {
         throw new Error(data.error || 'Could not place order.');
       }
-      const created = data.order as Order;
+      const created = data.order;
       setOrders((prev) =>
         prev.some((o) => o.id === created.id) ? prev : [created, ...prev]
       );
       if (data.table) {
-        const tbl = data.table as TableInfo;
+        const tbl = data.table;
         setTables((prev) => prev.map((t) => (t.id === tbl.id ? tbl : t)));
       }
       return created;
@@ -759,22 +903,28 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   const updateOrderStatus = useCallback(
     async (orderId: string, status: OrderStatus) => {
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
-        method: 'PATCH',
-        headers: getStaffHeaders(),
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Failed to update order status');
+      const { res, data } = await safeJsonFetch<{
+        order?: Order;
+        table?: TableInfo;
+        error?: string;
+      }>(
+        `/api/orders/${encodeURIComponent(orderId)}/status`,
+        {
+          method: 'PATCH',
+          headers: getStaffHeaders(),
+          body: JSON.stringify({ status }),
+        },
+        'Could not reach the server to update order status.'
+      );
+      if (!res.ok || !data.order) {
+        throw new Error(data.error || 'Failed to update order status');
       }
-      const data = await res.json();
       setOrders((prev) =>
-        prev.map((o) => (o.id === data.order.id ? data.order : o))
+        prev.map((o) => (o.id === data.order!.id ? data.order! : o))
       );
       if (data.table) {
         setTables((prev) =>
-          prev.map((t) => (t.id === data.table.id ? data.table : t))
+          prev.map((t) => (t.id === data.table!.id ? data.table! : t))
         );
       }
     },
@@ -782,14 +932,14 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   );
 
   const requestTableBill = useCallback(async (tableId: string) => {
-    const res = await fetch(
+    const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
       `/api/tables/${encodeURIComponent(tableId)}/request-bill`,
-      { method: 'POST' }
+      { method: 'POST' },
+      'Could not reach the server to request the bill.'
     );
     if (!res.ok) {
-      throw new Error('Could not send bill request');
+      throw new Error(updated.error || 'Could not send bill request');
     }
-    const updated = (await res.json()) as TableInfo;
     setTables((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
   }, []);
 
@@ -798,15 +948,18 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       tableId: string,
       patch: { status?: TableStatus; label?: string; capacity?: number; zone?: string }
     ) => {
-      const res = await fetch(`/api/tables/${encodeURIComponent(tableId)}`, {
-        method: 'PATCH',
-        headers: getStaffHeaders(),
-        body: JSON.stringify(patch),
-      });
+      const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
+        `/api/tables/${encodeURIComponent(tableId)}`,
+        {
+          method: 'PATCH',
+          headers: getStaffHeaders(),
+          body: JSON.stringify(patch),
+        },
+        'Could not reach the server to update table.'
+      );
       if (!res.ok) {
-        throw new Error('Failed to update table');
+        throw new Error(updated.error || 'Failed to update table');
       }
-      const updated = (await res.json()) as TableInfo;
       setTables((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     },
     []
@@ -814,13 +967,16 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   const createTable = useCallback(
     async (data: { label?: string; capacity?: number; zone?: string }) => {
-      const res = await fetch('/api/tables', {
-        method: 'POST',
-        headers: getStaffHeaders(),
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error('Failed to create table');
-      const created = (await res.json()) as TableInfo;
+      const { res, data: created } = await safeJsonFetch<TableInfo & { error?: string }>(
+        '/api/tables',
+        {
+          method: 'POST',
+          headers: getStaffHeaders(),
+          body: JSON.stringify(data),
+        },
+        'Could not reach the server to create table.'
+      );
+      if (!res.ok) throw new Error(created.error || 'Failed to create table');
       setTables((prev) =>
         prev.some((t) => t.id === created.id) ? prev : [...prev, created]
       );
@@ -830,8 +986,9 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   );
 
   const deleteTable = useCallback(async (tableId: string) => {
-    const res = await fetch(`/api/tables/${encodeURIComponent(tableId)}`, {
+    const res = await fetch(apiPath(`/api/tables/${encodeURIComponent(tableId)}`), {
       method: 'DELETE',
+      credentials: 'same-origin',
       headers: getStaffHeaders(),
     });
     if (!res.ok) throw new Error('Failed to delete table');
@@ -847,12 +1004,15 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       note?: string;
       popular?: boolean;
     }) => {
-      const res = await fetch('/api/menu', {
-        method: 'POST',
-        headers: getStaffHeaders(),
-        body: JSON.stringify(data),
-      });
-      const json = await res.json();
+      const { res, data: json } = await safeJsonFetch<MenuItem & { error?: string }>(
+        '/api/menu',
+        {
+          method: 'POST',
+          headers: getStaffHeaders(),
+          body: JSON.stringify(data),
+        },
+        'Could not reach the server to add dish.'
+      );
       if (!res.ok) throw new Error(json.error || 'Failed to add dish');
       const created = json as MenuItem;
       setItems((prev) =>
@@ -1013,11 +1173,12 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         );
       }
 
-      const json = (await res.json()) as {
+      const parsedBulk = await parseJsonBody<{
         error?: string;
         updatedCount?: number;
         items?: MenuItem[];
-      };
+      }>(res);
+      const json = parsedBulk.data || {};
       if (!res.ok) {
         if (res.status === 401) {
           const err = new Error(
@@ -1028,6 +1189,11 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         }
         throw new Error(json.error || 'Failed to update stock');
       }
+      if (!parsedBulk.ok) {
+        throw new Error(
+          'Unable to reach the live server to update stock. Please refresh and try again.'
+        );
+      }
       if (Array.isArray(json.items)) {
         setItems(json.items);
       }
@@ -1037,8 +1203,9 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   );
 
   const deleteMenuItem = useCallback(async (id: string) => {
-    const res = await fetch(`/api/menu/${encodeURIComponent(id)}`, {
+    const res = await fetch(apiPath(`/api/menu/${encodeURIComponent(id)}`), {
       method: 'DELETE',
+      credentials: 'same-origin',
       headers: getStaffHeaders(),
     });
     if (!res.ok) throw new Error('Failed to delete dish');
@@ -1053,20 +1220,21 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       score: number;
     }) => {
       try {
-        const res = await fetch('/api/games/score', {
+        const res = await fetch(apiPath('/api/games/score'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(input),
         });
-        const ct = res.headers.get('content-type') || '';
-        if (!res.ok || !ct.includes('application/json')) {
-          return { ok: false, rank: null, synced: false };
-        }
-        const json = (await res.json()) as {
+        const parsed = await parseJsonBody<{
           ok: boolean;
           rank: number | null;
           leaderboard?: GamesLeaderboardState;
-        };
+        }>(res);
+        if (!res.ok || !parsed.ok || !parsed.data) {
+          return { ok: false, rank: null, synced: false };
+        }
+        const json = parsed.data;
         if (json.leaderboard) {
           setLeaderboard(json.leaderboard);
         }
@@ -1090,17 +1258,20 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       dish: string;
       quote: string;
     }) => {
-      const res = await fetch('/api/reviews', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const json = (await res.json()) as {
+      const { res, data: json } = await safeJsonFetch<{
         ok?: boolean;
         review?: GuestReview;
         stats?: RestaurantStats;
         error?: string;
-      };
+      }>(
+        '/api/reviews',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        },
+        'Could not reach the server to submit your review. Please try again.'
+      );
       if (!res.ok || !json.review) {
         throw new Error(json.error || 'Could not submit review right now.');
       }
@@ -1114,25 +1285,34 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   );
 
   const deleteReview = useCallback(async (id: string) => {
-    const res = await fetch(`/api/reviews/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: getStaffHeaders(),
-    });
-    const json = (await res.json()) as { stats?: RestaurantStats; error?: string };
+    const { res, data: json } = await safeJsonFetch<{
+      stats?: RestaurantStats;
+      error?: string;
+    }>(
+      `/api/reviews/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+        headers: getStaffHeaders(),
+      },
+      'Could not reach the server to delete review.'
+    );
     if (!res.ok) throw new Error(json.error || 'Failed to delete review');
     setReviews((prev) => prev.filter((r) => r.id !== id));
     if (json.stats) setStats(json.stats);
   }, []);
 
   const resetLeaderboard = useCallback(async () => {
-    const res = await fetch('/api/games/leaderboard', {
-      method: 'DELETE',
-      headers: getStaffHeaders(),
-    });
-    const json = (await res.json()) as {
+    const { res, data: json } = await safeJsonFetch<{
       leaderboard?: GamesLeaderboardState;
       error?: string;
-    };
+    }>(
+      '/api/games/leaderboard',
+      {
+        method: 'DELETE',
+        headers: getStaffHeaders(),
+      },
+      'Could not reach the server to reset leaderboard.'
+    );
     if (!res.ok) throw new Error(json.error || 'Failed to reset leaderboard');
     if (json.leaderboard) setLeaderboard(json.leaderboard);
   }, []);
@@ -1142,19 +1322,21 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       const cleanOrd = orderNumber.trim().toUpperCase();
       const cleanPhone = phone.replace(/\D/g, '');
       const res = await fetch(
-        `/api/orders/track?orderNumber=${encodeURIComponent(cleanOrd)}&phone=${encodeURIComponent(cleanPhone)}`
+        apiPath(
+          `/api/orders/track?orderNumber=${encodeURIComponent(cleanOrd)}&phone=${encodeURIComponent(cleanPhone)}`
+        ),
+        { credentials: 'same-origin', headers: { Accept: 'application/json' } }
       );
-      const ct = res.headers.get('content-type') || '';
-      if (!ct.includes('application/json')) {
+      const parsed = await parseJsonBody<{ order?: Order; error?: string }>(res);
+      if (!parsed.ok || !parsed.data) {
         const local = orders.find((o) => o.orderNumber.toUpperCase() === cleanOrd);
         if (local) return local;
         throw new Error('Order tracking requires the live restaurant server.');
       }
-      const json = (await res.json()) as { order?: Order; error?: string };
-      if (!res.ok || !json.order) {
-        throw new Error(json.error || 'Order not found.');
+      if (!res.ok || !parsed.data.order) {
+        throw new Error(parsed.data.error || 'Order not found.');
       }
-      return json.order;
+      return parsed.data.order;
     },
     [orders]
   );
