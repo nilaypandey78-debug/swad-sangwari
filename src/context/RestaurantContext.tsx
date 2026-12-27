@@ -133,7 +133,48 @@ const RestaurantContext = createContext<RestaurantContextValue | null>(null);
 const CART_STORAGE_KEY = 'swad_sangwari_cart_v1';
 const TRACKED_ORDERS_KEY = 'swad_sangwari_tracked_orders_v1';
 const LOCAL_STOCK_OVERRIDES_KEY = 'swad_local_stock_overrides_v1';
+const LOCAL_ORDERS_KEY = 'swad_local_orders_v1';
 export const STAFF_TOKEN_KEY = 'swad_staff_token';
+
+function readLocalOrders(): Order[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ORDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Order[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalOrders(list: Order[]): void {
+  try {
+    localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list.slice(0, 100)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function nextLocalOrderNumber(list: Order[]): string {
+  let maxSeq = 100;
+  for (const ord of list) {
+    const match = /^SS-(\d+)$/i.exec(ord.orderNumber || '');
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return `SS-${maxSeq + 1}`;
+}
+
+interface HttpError extends Error {
+  status?: number;
+  isStaticHost?: boolean;
+}
+
+function isStaticHostError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as HttpError).isStaticHost);
+}
 
 function apiPath(endpoint: string): string {
   const prefix = getBasePrefix();
@@ -209,17 +250,22 @@ async function safeJsonFetch<T>(
 
   if (!parsed.ok || parsed.data === null) {
     if (res.status === 401) {
-      const err = new Error(
+      const err: HttpError = new Error(
         'Staff session expired. Please unlock again with your PIN.'
-      ) as Error & { status?: number };
+      );
       err.status = 401;
       throw err;
     }
-    throw new Error(
+    const err: HttpError = new Error(
       parsed.empty || !parsed.isJson
         ? fallbackError
         : 'Server returned an unexpected response. Please try again.'
     );
+    err.status = res.status;
+    if (res.status === 404 || res.status === 405 || !parsed.isJson) {
+      err.isStaticHost = true;
+    }
+    throw err;
   }
 
   return { res, data: parsed.data };
@@ -362,7 +408,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     );
   });
   const [tables, setTables] = useState<TableInfo[]>(SEEDED_TABLES);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [orders, setOrders] = useState<Order[]>(() => readLocalOrders());
   const [leaderboard, setLeaderboard] = useState<GamesLeaderboardState>(DEFAULT_LEADERBOARD);
   const [reviews, setReviews] = useState<GuestReview[]>(DEFAULT_REVIEWS);
   const [stats, setStats] = useState<RestaurantStats>(DEFAULT_STATS);
@@ -402,6 +448,17 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       // Ignore storage quota errors
     }
   }, [trackedOrderIds]);
+
+  // Keep local preview orders in sync across tabs on the same device
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOCAL_ORDERS_KEY && !connected) {
+        setOrders(readLocalOrders());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [connected]);
 
   const applyFullState = useCallback((state: RestaurantState) => {
     if (Array.isArray(state.categories) && state.categories.length > 0) {
@@ -792,6 +849,133 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     [cart]
   );
 
+  const createLocalOrder = useCallback(
+    (
+      input: PlaceOrderInput,
+      requestedItems: DirectOrderItemInput[]
+    ): { order: Order; table?: TableInfo } => {
+      const orderType: OrderType =
+        input.type === 'dine-in' || input.type === 'takeaway'
+          ? input.type
+          : input.tableId
+            ? 'dine-in'
+            : 'takeaway';
+      const orderSource: OrderSource =
+        input.source || (input.tableId ? 'customer_qr' : 'customer_web');
+
+      let matchedTable: TableInfo | undefined;
+      if (orderType === 'dine-in') {
+        matchedTable = tables.find(
+          (t) =>
+            t.id.toLowerCase() === (input.tableId || '').toLowerCase() ||
+            String(t.number) === String(input.tableId || '')
+        );
+      }
+
+      if (orderSource !== 'waiter' && orderType === 'takeaway') {
+        if (!input.customerName || input.customerName.trim().length < 2) {
+          throw new Error('Please enter your name for pickup.');
+        }
+        const digits = (input.customerPhone || '').replace(/\D/g, '').slice(-10);
+        if (!/^[6-9]\d{9}$/.test(digits)) {
+          throw new Error(
+            'Please enter a valid 10-digit Indian mobile number to confirm.'
+          );
+        }
+      }
+
+      const verifiedItems = requestedItems.map((reqItem) => {
+        const menuItem = items.find((m) => m.id === reqItem.menuItemId);
+        if (!menuItem) {
+          throw new Error('One of the selected dishes is no longer on the menu.');
+        }
+        if (!menuItem.available) {
+          throw new Error(`"${menuItem.name}" is currently out of stock.`);
+        }
+        const pIdx =
+          typeof reqItem.portionIndex === 'number' &&
+          reqItem.portionIndex >= 0 &&
+          reqItem.portionIndex < menuItem.prices.length
+            ? reqItem.portionIndex
+            : 0;
+        const applySplit = Boolean(reqItem.splitBowl) && isSplittableSoup(menuItem);
+        const price = menuItem.prices[pIdx] + (applySplit ? SOUP_SPLIT_BOWL_FEE : 0);
+        const baseLabel =
+          menuItem.prices.length > 1
+            ? menuItem.portionLabels?.[pIdx] || (pIdx === 0 ? 'Full' : 'Half')
+            : undefined;
+        const portionLabel = applySplit
+          ? baseLabel
+            ? `${baseLabel} · ${SOUP_SPLIT_LABEL}`
+            : SOUP_SPLIT_LABEL
+          : baseLabel;
+        return {
+          menuItemId: menuItem.id,
+          name: menuItem.name,
+          price,
+          ...(portionLabel ? { portionLabel } : {}),
+          ...(applySplit ? { splitBowl: true } : {}),
+          quantity: Math.max(1, Math.min(99, Math.floor(Number(reqItem.quantity) || 1))),
+        };
+      });
+
+      const subtotal = verifiedItems.reduce((s, i) => s + i.price * i.quantity, 0);
+      const packagingFee = orderType === 'dine-in' ? 0 : 15;
+      const now = new Date().toISOString();
+      const orderNumber = nextLocalOrderNumber(orders);
+      const newOrder: Order = {
+        id: `ord_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        orderNumber,
+        type: orderType,
+        source: orderSource,
+        ...(orderSource === 'waiter' && input.waiterName?.trim()
+          ? { waiterName: input.waiterName.trim() }
+          : {}),
+        ...(matchedTable
+          ? { tableId: matchedTable.id, tableLabel: matchedTable.label }
+          : {}),
+        ...(input.customerName?.trim()
+          ? { customerName: input.customerName.trim() }
+          : {}),
+        ...(input.customerPhone?.trim()
+          ? { customerPhone: input.customerPhone.trim() }
+          : {}),
+        ...(input.pickupTime?.trim()
+          ? { pickupTime: input.pickupTime.trim() }
+          : {}),
+        ...(orderType === 'takeaway' ? { paymentMethod: 'pay_at_counter' as const } : {}),
+        ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+        items: verifiedItems,
+        subtotal,
+        packagingFee,
+        total: subtotal + packagingFee,
+        status: orderSource === 'waiter' ? 'confirmed' : 'pending',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const nextOrders = [newOrder, ...orders];
+      setOrders(nextOrders);
+      writeLocalOrders(nextOrders);
+
+      let updatedTable: TableInfo | undefined;
+      if (matchedTable) {
+        updatedTable = {
+          ...matchedTable,
+          status: 'ordering',
+          activeOrderIds: [newOrder.id, ...matchedTable.activeOrderIds],
+          updatedAt: now,
+        };
+        setTables((prev) =>
+          prev.map((t) => (t.id === updatedTable!.id ? updatedTable! : t))
+        );
+      }
+
+      return { order: newOrder, table: updatedTable };
+    },
+    [items, orders, tables]
+  );
+
   const placeOrder = useCallback(
     async (input: PlaceOrderInput): Promise<Order> => {
       if (cart.length === 0) {
@@ -809,40 +993,50 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         };
       });
 
-      const { res, data } = await safeJsonFetch<{
-        order?: Order;
-        table?: TableInfo;
-        error?: string;
-      }>(
-        '/api/orders',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...input,
-            items: payloadItems,
-          }),
-        },
-        'Could not reach the live ordering server. Please wait a moment and tap Place Order again.'
-      );
-      if (!res.ok || !data.order) {
-        throw new Error(data.error || 'Could not place order.');
+      try {
+        const { res, data } = await safeJsonFetch<{
+          order?: Order;
+          table?: TableInfo;
+          error?: string;
+        }>(
+          '/api/orders',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...input,
+              items: payloadItems,
+            }),
+          },
+          'Could not reach the live ordering server. Please wait a moment and tap Place Order again.'
+        );
+        if (!res.ok || !data.order) {
+          throw new Error(data.error || 'Could not place order.');
+        }
+        const created = data.order;
+        setOrders((prev) =>
+          prev.some((o) => o.id === created.id) ? prev : [created, ...prev]
+        );
+        if (data.table) {
+          const tbl = data.table;
+          setTables((prev) => prev.map((t) => (t.id === tbl.id ? tbl : t)));
+        }
+        setTrackedOrderIds((prev) =>
+          prev.includes(created.id) ? prev : [created.id, ...prev]
+        );
+        setCart([]);
+        return created;
+      } catch (err) {
+        if (!isStaticHostError(err)) throw err;
+        const { order: created } = createLocalOrder(input, payloadItems);
+        setTrackedOrderIds((prev) =>
+          prev.includes(created.id) ? prev : [created.id, ...prev]
+        );
+        setCart([]);
+        return created;
       }
-      const created = data.order;
-      setOrders((prev) =>
-        prev.some((o) => o.id === created.id) ? prev : [created, ...prev]
-      );
-      if (data.table) {
-        const tbl = data.table;
-        setTables((prev) => prev.map((t) => (t.id === tbl.id ? tbl : t)));
-      }
-      setTrackedOrderIds((prev) =>
-        prev.includes(created.id) ? prev : [created.id, ...prev]
-      );
-      setCart([]);
-      return created;
     },
-    [cart]
+    [cart, createLocalOrder]
   );
 
   const placeDirectOrder = useCallback(
@@ -856,36 +1050,41 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       } catch {
         staffToken = '';
       }
-      const { res, data } = await safeJsonFetch<{
-        order?: Order;
-        table?: TableInfo;
-        error?: string;
-      }>(
-        '/api/orders',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(staffToken ? { 'x-staff-token': staffToken } : {}),
+      try {
+        const { res, data } = await safeJsonFetch<{
+          order?: Order;
+          table?: TableInfo;
+          error?: string;
+        }>(
+          '/api/orders',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(staffToken ? { 'x-staff-token': staffToken } : {}),
+            },
+            body: JSON.stringify(input),
           },
-          body: JSON.stringify(input),
-        },
-        'Could not reach the live ordering server. Please wait a moment and try again.'
-      );
-      if (!res.ok || !data.order) {
-        throw new Error(data.error || 'Could not place order.');
+          'Could not reach the live ordering server. Please wait a moment and try again.'
+        );
+        if (!res.ok || !data.order) {
+          throw new Error(data.error || 'Could not place order.');
+        }
+        const created = data.order;
+        setOrders((prev) =>
+          prev.some((o) => o.id === created.id) ? prev : [created, ...prev]
+        );
+        if (data.table) {
+          const tbl = data.table;
+          setTables((prev) => prev.map((t) => (t.id === tbl.id ? tbl : t)));
+        }
+        return created;
+      } catch (err) {
+        if (!isStaticHostError(err)) throw err;
+        return createLocalOrder(input, input.items).order;
       }
-      const created = data.order;
-      setOrders((prev) =>
-        prev.some((o) => o.id === created.id) ? prev : [created, ...prev]
-      );
-      if (data.table) {
-        const tbl = data.table;
-        setTables((prev) => prev.map((t) => (t.id === tbl.id ? tbl : t)));
-      }
-      return created;
     },
-    []
+    [createLocalOrder]
   );
 
   const getStaffHeaders = () => {
@@ -903,6 +1102,17 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   const updateOrderStatus = useCallback(
     async (orderId: string, status: OrderStatus) => {
+      if (orderId.startsWith('ord_local_')) {
+        const now = new Date().toISOString();
+        setOrders((prev) => {
+          const next = prev.map((o) =>
+            o.id === orderId ? { ...o, status, updatedAt: now } : o
+          );
+          writeLocalOrders(next);
+          return next;
+        });
+        return;
+      }
       const { res, data } = await safeJsonFetch<{
         order?: Order;
         table?: TableInfo;
@@ -932,15 +1142,26 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   );
 
   const requestTableBill = useCallback(async (tableId: string) => {
-    const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
-      `/api/tables/${encodeURIComponent(tableId)}/request-bill`,
-      { method: 'POST' },
-      'Could not reach the server to request the bill.'
-    );
-    if (!res.ok) {
-      throw new Error(updated.error || 'Could not send bill request');
+    try {
+      const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
+        `/api/tables/${encodeURIComponent(tableId)}/request-bill`,
+        { method: 'POST' },
+        'Could not reach the server to request the bill.'
+      );
+      if (!res.ok) {
+        throw new Error(updated.error || 'Could not send bill request');
+      }
+      setTables((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err) {
+      if (!isStaticHostError(err)) throw err;
+      setTables((prev) =>
+        prev.map((t) =>
+          t.id.toLowerCase() === tableId.toLowerCase()
+            ? { ...t, status: 'bill_requested', updatedAt: new Date().toISOString() }
+            : t
+        )
+      );
     }
-    setTables((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
   }, []);
 
   const updateTable = useCallback(
@@ -948,19 +1169,34 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       tableId: string,
       patch: { status?: TableStatus; label?: string; capacity?: number; zone?: string }
     ) => {
-      const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
-        `/api/tables/${encodeURIComponent(tableId)}`,
-        {
-          method: 'PATCH',
-          headers: getStaffHeaders(),
-          body: JSON.stringify(patch),
-        },
-        'Could not reach the server to update table.'
-      );
-      if (!res.ok) {
-        throw new Error(updated.error || 'Failed to update table');
+      try {
+        const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
+          `/api/tables/${encodeURIComponent(tableId)}`,
+          {
+            method: 'PATCH',
+            headers: getStaffHeaders(),
+            body: JSON.stringify(patch),
+          },
+          'Could not reach the server to update table.'
+        );
+        if (!res.ok) {
+          throw new Error(updated.error || 'Failed to update table');
+        }
+        setTables((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      } catch (err) {
+        if (!isStaticHostError(err)) throw err;
+        setTables((prev) =>
+          prev.map((t) =>
+            t.id === tableId
+              ? {
+                  ...t,
+                  ...patch,
+                  updatedAt: new Date().toISOString(),
+                }
+              : t
+          )
+        );
       }
-      setTables((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     },
     []
   );

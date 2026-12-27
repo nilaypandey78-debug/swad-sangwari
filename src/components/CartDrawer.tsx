@@ -517,13 +517,25 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                     )}
                   </div>
 
+                  {livePlacedOrder.id.startsWith('ord_local_') && (
+                    <p className="rounded-lg border border-amber-500/35 bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
+                      Preview mode — saved on this device only. Tap{' '}
+                      <strong>Send Copy on WhatsApp</strong> below so the kitchen
+                      receives your order directly.
+                    </p>
+                  )}
+
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => handleWhatsAppShare(livePlacedOrder)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] hover:border-[var(--primary)]"
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                        livePlacedOrder.id.startsWith('ord_local_')
+                          ? 'bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90'
+                          : 'border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)]'
+                      }`}
                     >
-                      <MessageCircle className="h-3.5 w-3.5 text-[var(--primary)]" />
+                      <MessageCircle className="h-3.5 w-3.5" />
                       <span>Send Copy on WhatsApp</span>
                     </button>
                     <button
