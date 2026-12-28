@@ -18,6 +18,27 @@ import {
   SOUP_SPLIT_LABEL,
 } from '../utils/soupSplit.ts';
 import { getBasePrefix } from '../utils/staffAuth.ts';
+import {
+  buildLeaderboardFromRows,
+  computeStatsFromData,
+  generateNextOrderNumber,
+  loadSupabaseRestaurantState,
+  menuItemToRow,
+  orderToRow,
+  rowToGameScore,
+  rowToMenuItem,
+  rowToOrder,
+  rowToReview,
+  rowToTable,
+  supabase,
+  SUPABASE_TABLES,
+  tableToRow,
+  type GameScoreRow,
+  type MenuItemRow,
+  type OrderRow,
+  type ReviewRow,
+  type TableRow,
+} from '../lib/supabase.ts';
 import type {
   CartEntry,
   GameId,
@@ -414,6 +435,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   const [stats, setStats] = useState<RestaurantStats>(DEFAULT_STATS);
   const [isCartOpen, setCartOpen] = useState(false);
   const [activeTableId, setActiveTableId] = useState<string | null>(null);
+  const backendModeRef = useRef<'supabase' | 'api' | 'local'>('local');
 
   const [cart, setCart] = useState<CartEntry[]>(() => {
     try {
@@ -574,12 +596,23 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const ordersRef = useRef<Order[]>(orders);
+  const reviewsRef = useRef<GuestReview[]>(reviews);
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
+
+  useEffect(() => {
+    reviewsRef.current = reviews;
+  }, [reviews]);
 
   useEffect(() => {
     let active = true;
     let apiReachable = false;
     let wsEverOpened = false;
     let reconnectAttempt = 0;
+    let supabaseChannel: ReturnType<typeof supabase.channel> | null = null;
 
     const clearReconnectTimer = () => {
       if (reconnectTimerRef.current !== null) {
@@ -598,6 +631,130 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         throw new Error('Static host or non-JSON response');
       }
       return (await r.json()) as RestaurantState;
+    };
+
+    const refreshSupabaseScores = async () => {
+      const { data } = await supabase
+        .from(SUPABASE_TABLES.gameScores)
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (active && Array.isArray(data)) {
+        setLeaderboard(buildLeaderboardFromRows(data as GameScoreRow[]));
+      }
+    };
+
+    const subscribeSupabaseRealtime = () => {
+      if (supabaseChannel) return;
+      supabaseChannel = supabase
+        .channel('swad-sangwari-live')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: SUPABASE_TABLES.orders },
+          (payload) => {
+            if (!active) return;
+            if (payload.eventType === 'DELETE') {
+              const oldRow = payload.old as { id?: string };
+              if (oldRow?.id) {
+                setOrders((prev) => {
+                  const next = prev.filter((o) => o.id !== oldRow.id);
+                  setStats(computeStatsFromData(next, reviewsRef.current));
+                  return next;
+                });
+              }
+              return;
+            }
+            const nextOrder = rowToOrder(payload.new as OrderRow);
+            setOrders((prev) => {
+              const next = prev.some((o) => o.id === nextOrder.id)
+                ? prev.map((o) => (o.id === nextOrder.id ? nextOrder : o))
+                : [nextOrder, ...prev];
+              setStats(computeStatsFromData(next, reviewsRef.current));
+              return next;
+            });
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: SUPABASE_TABLES.tables },
+          (payload) => {
+            if (!active) return;
+            if (payload.eventType === 'DELETE') {
+              const oldRow = payload.old as { id?: string };
+              if (oldRow?.id) {
+                setTables((prev) => prev.filter((t) => t.id !== oldRow.id));
+              }
+              return;
+            }
+            const nextTable = rowToTable(payload.new as TableRow);
+            setTables((prev) =>
+              prev.some((t) => t.id === nextTable.id)
+                ? prev.map((t) => (t.id === nextTable.id ? nextTable : t))
+                : [...prev, nextTable].sort((a, b) => a.number - b.number)
+            );
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: SUPABASE_TABLES.menuItems },
+          (payload) => {
+            if (!active) return;
+            if (payload.eventType === 'DELETE') {
+              const oldRow = payload.old as { id?: string };
+              if (oldRow?.id) {
+                setItems((prev) => prev.filter((i) => i.id !== oldRow.id));
+              }
+              return;
+            }
+            const nextItem = rowToMenuItem(payload.new as MenuItemRow);
+            setItems((prev) =>
+              prev.some((i) => i.id === nextItem.id)
+                ? prev.map((i) => (i.id === nextItem.id ? nextItem : i))
+                : [nextItem, ...prev]
+            );
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: SUPABASE_TABLES.reviews },
+          (payload) => {
+            if (!active) return;
+            if (payload.eventType === 'DELETE') {
+              const oldRow = payload.old as { id?: string };
+              if (oldRow?.id) {
+                setReviews((prev) => {
+                  const next = prev.filter((r) => r.id !== oldRow.id);
+                  setStats(computeStatsFromData(ordersRef.current, next));
+                  return next;
+                });
+              }
+              return;
+            }
+            const nextReview = rowToReview(payload.new as ReviewRow);
+            setReviews((prev) => {
+              const next = prev.some((r) => r.id === nextReview.id)
+                ? prev.map((r) => (r.id === nextReview.id ? nextReview : r))
+                : [nextReview, ...prev];
+              setStats(computeStatsFromData(ordersRef.current, next));
+              return next;
+            });
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: SUPABASE_TABLES.gameScores },
+          () => {
+            void refreshSupabaseScores();
+          }
+        )
+        .subscribe((status) => {
+          if (!active) return;
+          if (status === 'SUBSCRIBED') {
+            setConnected(true);
+          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+            setConnected(false);
+          }
+        });
     };
 
     const connectWs = () => {
@@ -634,7 +791,6 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         }
         if (!active) return;
         setConnected(false);
-        // If running on a static host with no backend, stop reconnecting
         if (apiReachable || wsEverOpened) {
           const delayMs = Math.min(15000, 1500 * Math.pow(1.6, reconnectAttempt));
           reconnectAttempt = Math.min(reconnectAttempt + 1, 6);
@@ -650,6 +806,18 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
     const syncWhenAwake = () => {
       if (!active || document.visibilityState === 'hidden') return;
+      if (backendModeRef.current === 'supabase') {
+        loadSupabaseRestaurantState(INITIAL_CATEGORIES, INITIAL_ITEMS, SEEDED_TABLES)
+          .then((res) => {
+            if (!active || !res.ok) return;
+            applyFullState(res.state);
+            setConnected(true);
+          })
+          .catch(() => {
+            // Keep existing state until connectivity returns
+          });
+        return;
+      }
       if (!apiReachable && !wsEverOpened) return;
       fetchStateSnapshot()
         .then((data) => {
@@ -662,16 +830,49 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         });
     };
 
-    // Initial REST fetch so UI syncs live backend data when server.ts is running
-    fetchStateSnapshot()
-      .then((data: RestaurantState) => {
+    // Primary: Try Supabase Cloud Database (works on Cloudflare Pages + all devices/Gmails)
+    loadSupabaseRestaurantState(INITIAL_CATEGORIES, INITIAL_ITEMS, SEEDED_TABLES)
+      .then((sbResult) => {
         if (!active) return;
-        apiReachable = true;
-        applyFullState(data);
-        connectWs();
+        if (sbResult.ok) {
+          backendModeRef.current = 'supabase';
+          applyFullState(sbResult.state);
+          setConnected(true);
+          subscribeSupabaseRealtime();
+          return;
+        }
+        // Fallback: Try Express server.ts API if Supabase SQL schema hasn't been run yet
+        return fetchStateSnapshot()
+          .then((data: RestaurantState) => {
+            if (!active) return;
+            backendModeRef.current = 'api';
+            apiReachable = true;
+            applyFullState(data);
+            connectWs();
+          })
+          .catch(() => {
+            if (active) {
+              backendModeRef.current = 'local';
+              setLoading(false);
+            }
+          });
       })
       .catch(() => {
-        if (active) setLoading(false);
+        // Network error reaching Supabase — try Express API fallback
+        fetchStateSnapshot()
+          .then((data: RestaurantState) => {
+            if (!active) return;
+            backendModeRef.current = 'api';
+            apiReachable = true;
+            applyFullState(data);
+            connectWs();
+          })
+          .catch(() => {
+            if (active) {
+              backendModeRef.current = 'local';
+              setLoading(false);
+            }
+          });
       });
 
     window.addEventListener('online', syncWhenAwake);
@@ -684,6 +885,10 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       clearReconnectTimer();
       wsRef.current?.close();
       wsRef.current = null;
+      if (supabaseChannel) {
+        void supabase.removeChannel(supabaseChannel);
+        supabaseChannel = null;
+      }
     };
   }, [applyFullState, handleWsMessage]);
 
@@ -976,6 +1181,195 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     [items, orders, tables]
   );
 
+  const recomputeTableStatus = (
+    table: TableInfo,
+    allOrders: Order[]
+  ): TableInfo => {
+    const tableOrders = allOrders.filter((o) => o.tableId === table.id);
+    const activeOrders = tableOrders.filter(
+      (o) => !['served', 'cancelled'].includes(o.status)
+    );
+    const nextActiveIds = activeOrders.map((o) => o.id);
+    let nextStatus = table.status;
+    if (table.status !== 'bill_requested') {
+      if (activeOrders.some((o) => o.status === 'ready')) {
+        nextStatus = 'ready';
+      } else if (activeOrders.some((o) => o.status === 'preparing')) {
+        nextStatus = 'preparing';
+      } else if (activeOrders.length > 0) {
+        nextStatus = 'ordering';
+      } else if (tableOrders.some((o) => o.status === 'served')) {
+        nextStatus = 'occupied';
+      } else if (table.status !== 'occupied') {
+        nextStatus = 'available';
+      }
+    }
+    return {
+      ...table,
+      status: nextStatus,
+      activeOrderIds: nextActiveIds,
+      updatedAt: new Date().toISOString(),
+    };
+  };
+
+  const createSupabaseOrder = useCallback(
+    async (
+      input: PlaceOrderInput,
+      requestedItems: DirectOrderItemInput[]
+    ): Promise<{ order: Order; table?: TableInfo }> => {
+      const orderType: OrderType =
+        input.type === 'dine-in' || input.type === 'takeaway'
+          ? input.type
+          : input.tableId
+            ? 'dine-in'
+            : 'takeaway';
+      const orderSource: OrderSource =
+        input.source || (input.tableId ? 'customer_qr' : 'customer_web');
+
+      let matchedTable: TableInfo | undefined;
+      if (orderType === 'dine-in') {
+        if (!input.tableId) {
+          throw new Error('Table selection is required for dine-in orders.');
+        }
+        matchedTable = tables.find(
+          (t) =>
+            t.id.toLowerCase() === input.tableId!.toLowerCase() ||
+            String(t.number) === String(input.tableId)
+        );
+        if (!matchedTable) {
+          throw new Error(`Table "${input.tableId}" not found.`);
+        }
+      }
+
+      if (orderSource !== 'waiter' && orderType === 'takeaway') {
+        if (!input.customerName || input.customerName.trim().length < 2) {
+          throw new Error('Please enter your name for pickup.');
+        }
+        const digits = (input.customerPhone || '').replace(/\D/g, '').slice(-10);
+        if (!/^[6-9]\d{9}$/.test(digits)) {
+          throw new Error(
+            'Please enter a valid 10-digit Indian mobile number to confirm.'
+          );
+        }
+      }
+
+      // Fetch live availability from Supabase for requested dishes before accepting order
+      const requestedIds = Array.from(new Set(requestedItems.map((i) => i.menuItemId)));
+      const { data: liveMenuRows } = await supabase
+        .from(SUPABASE_TABLES.menuItems)
+        .select('*')
+        .in('id', requestedIds);
+      const liveItemsMap = new Map<string, MenuItem>();
+      if (Array.isArray(liveMenuRows)) {
+        for (const r of liveMenuRows as MenuItemRow[]) {
+          liveItemsMap.set(r.id, rowToMenuItem(r));
+        }
+      }
+
+      const verifiedItems = requestedItems.map((reqItem) => {
+        const menuItem =
+          liveItemsMap.get(reqItem.menuItemId) ||
+          items.find((m) => m.id === reqItem.menuItemId);
+        if (!menuItem) {
+          throw new Error('One of the selected dishes is no longer on the menu.');
+        }
+        if (!menuItem.available) {
+          throw new Error(`"${menuItem.name}" is currently out of stock.`);
+        }
+        const pIdx =
+          typeof reqItem.portionIndex === 'number' &&
+          reqItem.portionIndex >= 0 &&
+          reqItem.portionIndex < menuItem.prices.length
+            ? reqItem.portionIndex
+            : 0;
+        const applySplit = Boolean(reqItem.splitBowl) && isSplittableSoup(menuItem);
+        const price = menuItem.prices[pIdx] + (applySplit ? SOUP_SPLIT_BOWL_FEE : 0);
+        const baseLabel =
+          menuItem.prices.length > 1
+            ? menuItem.portionLabels?.[pIdx] || (pIdx === 0 ? 'Full' : 'Half')
+            : undefined;
+        const portionLabel = applySplit
+          ? baseLabel
+            ? `${baseLabel} · ${SOUP_SPLIT_LABEL}`
+            : SOUP_SPLIT_LABEL
+          : baseLabel;
+        return {
+          menuItemId: menuItem.id,
+          name: menuItem.name,
+          price,
+          ...(portionLabel ? { portionLabel } : {}),
+          ...(applySplit ? { splitBowl: true } : {}),
+          quantity: Math.max(1, Math.min(99, Math.floor(Number(reqItem.quantity) || 1))),
+        };
+      });
+
+      const subtotal = verifiedItems.reduce((s, i) => s + i.price * i.quantity, 0);
+      const packagingFee = orderType === 'dine-in' ? 0 : 15;
+      const now = new Date().toISOString();
+      const orderNumber = await generateNextOrderNumber(orders);
+      const newOrder: Order = {
+        id: `ord_sb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        orderNumber,
+        type: orderType,
+        source: orderSource,
+        ...(orderSource === 'waiter' && input.waiterName?.trim()
+          ? { waiterName: input.waiterName.trim() }
+          : {}),
+        ...(matchedTable
+          ? { tableId: matchedTable.id, tableLabel: matchedTable.label }
+          : {}),
+        ...(input.customerName?.trim()
+          ? { customerName: input.customerName.trim().slice(0, 60) }
+          : {}),
+        ...(input.customerPhone?.trim()
+          ? { customerPhone: input.customerPhone.trim().slice(0, 20) }
+          : {}),
+        ...(input.pickupTime?.trim()
+          ? { pickupTime: input.pickupTime.trim().slice(0, 40) }
+          : {}),
+        ...(orderType === 'takeaway' ? { paymentMethod: 'pay_at_counter' as const } : {}),
+        ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 200) } : {}),
+        items: verifiedItems,
+        subtotal,
+        packagingFee,
+        total: subtotal + packagingFee,
+        status: orderSource === 'waiter' ? 'confirmed' : 'pending',
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const { error: insertErr } = await supabase
+        .from(SUPABASE_TABLES.orders)
+        .insert(orderToRow(newOrder));
+      if (insertErr) {
+        throw new Error(insertErr.message || 'Could not save order to database.');
+      }
+
+      const nextOrders = [newOrder, ...orders.filter((o) => o.id !== newOrder.id)];
+      setOrders(nextOrders);
+      setStats(computeStatsFromData(nextOrders, reviewsRef.current));
+
+      let updatedTable: TableInfo | undefined;
+      if (matchedTable) {
+        const baseTable =
+          matchedTable.status === 'bill_requested'
+            ? { ...matchedTable, status: 'ordering' as TableStatus }
+            : matchedTable;
+        updatedTable = recomputeTableStatus(baseTable, nextOrders);
+        await supabase
+          .from(SUPABASE_TABLES.tables)
+          .update(tableToRow(updatedTable))
+          .eq('id', updatedTable.id);
+        setTables((prev) =>
+          prev.map((t) => (t.id === updatedTable!.id ? updatedTable! : t))
+        );
+      }
+
+      return { order: newOrder, table: updatedTable };
+    },
+    [items, orders, tables]
+  );
+
   const placeOrder = useCallback(
     async (input: PlaceOrderInput): Promise<Order> => {
       if (cart.length === 0) {
@@ -992,6 +1386,15 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
           quantity: entry.quantity,
         };
       });
+
+      if (backendModeRef.current === 'supabase') {
+        const { order: created } = await createSupabaseOrder(input, payloadItems);
+        setTrackedOrderIds((prev) =>
+          prev.includes(created.id) ? prev : [created.id, ...prev]
+        );
+        setCart([]);
+        return created;
+      }
 
       try {
         const { res, data } = await safeJsonFetch<{
@@ -1036,13 +1439,17 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         return created;
       }
     },
-    [cart, createLocalOrder]
+    [cart, createLocalOrder, createSupabaseOrder]
   );
 
   const placeDirectOrder = useCallback(
     async (input: PlaceDirectOrderInput): Promise<Order> => {
       if (!input.items || input.items.length === 0) {
         throw new Error('Select at least one dish to send to kitchen.');
+      }
+      if (backendModeRef.current === 'supabase') {
+        const { order: created } = await createSupabaseOrder(input, input.items);
+        return created;
       }
       let staffToken = '';
       try {
@@ -1084,7 +1491,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         return createLocalOrder(input, input.items).order;
       }
     },
-    [createLocalOrder]
+    [createLocalOrder, createSupabaseOrder]
   );
 
   const getStaffHeaders = () => {
@@ -1102,6 +1509,48 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   const updateOrderStatus = useCallback(
     async (orderId: string, status: OrderStatus) => {
+      if (backendModeRef.current === 'supabase' && !orderId.startsWith('ord_local_')) {
+        const now = new Date().toISOString();
+        const { error } = await supabase
+          .from(SUPABASE_TABLES.orders)
+          .update({ status, updated_at: now })
+          .eq('id', orderId);
+        if (error) throw new Error(error.message || 'Failed to update order status');
+
+        const existing = ordersRef.current.find((o) => o.id === orderId);
+        const nextOrders = ordersRef.current.map((o) =>
+          o.id === orderId ? { ...o, status, updatedAt: now } : o
+        );
+        setOrders(nextOrders);
+        setStats(computeStatsFromData(nextOrders, reviewsRef.current));
+
+        if (existing?.tableId) {
+          const tbl = tables.find((t) => t.id === existing.tableId);
+          if (tbl) {
+            let updatedTbl: TableInfo;
+            if (status === 'cancelled') {
+              const remaining = nextOrders.filter(
+                (o) => o.tableId === tbl.id && o.status !== 'cancelled'
+              );
+              updatedTbl =
+                remaining.length === 0
+                  ? { ...tbl, status: 'available', activeOrderIds: [], updatedAt: now }
+                  : recomputeTableStatus(tbl, nextOrders);
+            } else {
+              updatedTbl = recomputeTableStatus(tbl, nextOrders);
+            }
+            await supabase
+              .from(SUPABASE_TABLES.tables)
+              .update(tableToRow(updatedTbl))
+              .eq('id', updatedTbl.id);
+            setTables((prev) =>
+              prev.map((t) => (t.id === updatedTbl.id ? updatedTbl : t))
+            );
+          }
+        }
+        return;
+      }
+
       if (orderId.startsWith('ord_local_')) {
         const now = new Date().toISOString();
         setOrders((prev) => {
@@ -1138,10 +1587,28 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         );
       }
     },
-    []
+    [tables]
   );
 
   const requestTableBill = useCallback(async (tableId: string) => {
+    if (backendModeRef.current === 'supabase') {
+      const now = new Date().toISOString();
+      const target = tables.find(
+        (t) => t.id.toLowerCase() === tableId.toLowerCase()
+      );
+      if (!target) throw new Error('Table not found.');
+      const { error } = await supabase
+        .from(SUPABASE_TABLES.tables)
+        .update({ status: 'bill_requested', updated_at: now })
+        .eq('id', target.id);
+      if (error) throw new Error('Could not send bill request');
+      setTables((prev) =>
+        prev.map((t) =>
+          t.id === target.id ? { ...t, status: 'bill_requested', updatedAt: now } : t
+        )
+      );
+      return;
+    }
     try {
       const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
         `/api/tables/${encodeURIComponent(tableId)}/request-bill`,
@@ -1162,13 +1629,59 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         )
       );
     }
-  }, []);
+  }, [tables]);
 
   const updateTable = useCallback(
     async (
       tableId: string,
       patch: { status?: TableStatus; label?: string; capacity?: number; zone?: string }
     ) => {
+      if (backendModeRef.current === 'supabase') {
+        const now = new Date().toISOString();
+        const target = tables.find((t) => t.id === tableId);
+        if (!target) throw new Error('Table not found.');
+        const nextTable: TableInfo = {
+          ...target,
+          ...(patch.status ? { status: patch.status } : {}),
+          ...(patch.label?.trim() ? { label: patch.label.trim() } : {}),
+          ...(typeof patch.capacity === 'number' && patch.capacity > 0
+            ? { capacity: Math.round(patch.capacity) }
+            : {}),
+          ...(patch.zone?.trim() ? { zone: patch.zone.trim() } : {}),
+          ...(patch.status === 'available' ? { activeOrderIds: [] } : {}),
+          updatedAt: now,
+        };
+        const { error } = await supabase
+          .from(SUPABASE_TABLES.tables)
+          .update(tableToRow(nextTable))
+          .eq('id', tableId);
+        if (error) throw new Error(error.message || 'Failed to update table');
+        setTables((prev) => prev.map((t) => (t.id === tableId ? nextTable : t)));
+
+        if (patch.status === 'available') {
+          const activeTableOrderIds = ordersRef.current
+            .filter(
+              (o) =>
+                o.tableId === tableId &&
+                !['served', 'cancelled'].includes(o.status)
+            )
+            .map((o) => o.id);
+          if (activeTableOrderIds.length > 0) {
+            await supabase
+              .from(SUPABASE_TABLES.orders)
+              .update({ status: 'served', updated_at: now })
+              .in('id', activeTableOrderIds);
+            setOrders((prev) =>
+              prev.map((o) =>
+                activeTableOrderIds.includes(o.id)
+                  ? { ...o, status: 'served', updatedAt: now }
+                  : o
+              )
+            );
+          }
+        }
+        return;
+      }
       try {
         const { res, data: updated } = await safeJsonFetch<TableInfo & { error?: string }>(
           `/api/tables/${encodeURIComponent(tableId)}`,
@@ -1198,11 +1711,33 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         );
       }
     },
-    []
+    [tables]
   );
 
   const createTable = useCallback(
     async (data: { label?: string; capacity?: number; zone?: string }) => {
+      if (backendModeRef.current === 'supabase') {
+        const nextNumber =
+          tables.reduce((max, t) => Math.max(max, t.number), 0) + 1;
+        const created: TableInfo = {
+          id: `T${nextNumber}`,
+          number: nextNumber,
+          label: data.label?.trim() || `Table ${nextNumber}`,
+          capacity: Math.max(1, Math.min(24, Number(data.capacity) || 4)),
+          zone: data.zone?.trim() || 'Main Hall',
+          status: 'available',
+          activeOrderIds: [],
+          updatedAt: new Date().toISOString(),
+        };
+        const { error } = await supabase
+          .from(SUPABASE_TABLES.tables)
+          .insert(tableToRow(created));
+        if (error) throw new Error(error.message || 'Failed to create table');
+        setTables((prev) =>
+          prev.some((t) => t.id === created.id) ? prev : [...prev, created]
+        );
+        return created;
+      }
       const { res, data: created } = await safeJsonFetch<TableInfo & { error?: string }>(
         '/api/tables',
         {
@@ -1218,10 +1753,19 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       );
       return created;
     },
-    []
+    [tables]
   );
 
   const deleteTable = useCallback(async (tableId: string) => {
+    if (backendModeRef.current === 'supabase') {
+      const { error } = await supabase
+        .from(SUPABASE_TABLES.tables)
+        .delete()
+        .eq('id', tableId);
+      if (error) throw new Error(error.message || 'Failed to delete table');
+      setTables((prev) => prev.filter((t) => t.id !== tableId));
+      return;
+    }
     const res = await fetch(apiPath(`/api/tables/${encodeURIComponent(tableId)}`), {
       method: 'DELETE',
       credentials: 'same-origin',
@@ -1240,6 +1784,39 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       note?: string;
       popular?: boolean;
     }) => {
+      if (backendModeRef.current === 'supabase') {
+        const category = categories.find((c) => c.id === data.categoryId);
+        if (!category) throw new Error('Category not found.');
+        const cleanPrices = data.prices
+          .map((p) => Number(p))
+          .filter((p) => Number.isFinite(p) && p > 0);
+        if (cleanPrices.length === 0) throw new Error('At least one valid price is required.');
+        const slug = data.name
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+        const created: MenuItem = {
+          id: `${category.id}-${slug}-${Date.now().toString(36)}`,
+          name: data.name.trim(),
+          categoryId: category.id,
+          categoryName: category.name,
+          prices: cleanPrices,
+          ...(cleanPrices.length === 2 ? { portionLabels: ['Full', 'Half'] } : {}),
+          ...(data.description?.trim() ? { description: data.description.trim() } : {}),
+          ...(data.note?.trim() ? { note: data.note.trim() } : {}),
+          available: true,
+          popular: Boolean(data.popular),
+        };
+        const { error } = await supabase
+          .from(SUPABASE_TABLES.menuItems)
+          .insert(menuItemToRow(created, 0));
+        if (error) throw new Error(error.message || 'Failed to add dish');
+        setItems((prev) =>
+          prev.some((i) => i.id === created.id) ? prev : [created, ...prev]
+        );
+        return created;
+      }
       const { res, data: json } = await safeJsonFetch<MenuItem & { error?: string }>(
         '/api/menu',
         {
@@ -1256,7 +1833,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       );
       return created;
     },
-    []
+    [categories]
   );
 
   const getStaffToken = (): string => {
@@ -1284,6 +1861,59 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
 
   const updateMenuItem = useCallback(
     async (id: string, patch: Partial<MenuItem>) => {
+      if (backendModeRef.current === 'supabase') {
+        const current = items.find((i) => i.id === id);
+        if (!current) throw new Error('Menu item not found.');
+        const category =
+          typeof patch.categoryId === 'string'
+            ? categories.find((c) => c.id === patch.categoryId)
+            : undefined;
+        const updated: MenuItem = {
+          ...current,
+          ...(typeof patch.name === 'string' && patch.name.trim()
+            ? { name: patch.name.trim() }
+            : {}),
+          ...(category
+            ? { categoryId: category.id, categoryName: category.name }
+            : {}),
+          ...(Array.isArray(patch.prices) && patch.prices.length > 0
+            ? {
+                prices: patch.prices,
+                ...(patch.prices.length === 2 && !current.portionLabels
+                  ? { portionLabels: ['Full', 'Half'] }
+                  : {}),
+              }
+            : {}),
+          ...(typeof patch.description === 'string'
+            ? { description: patch.description.trim() || undefined }
+            : {}),
+          ...(typeof patch.note === 'string'
+            ? { note: patch.note.trim() || undefined }
+            : {}),
+          ...(typeof patch.available === 'boolean'
+            ? { available: patch.available }
+            : {}),
+          ...(typeof patch.popular === 'boolean' ? { popular: patch.popular } : {}),
+        };
+        const { error } = await supabase
+          .from(SUPABASE_TABLES.menuItems)
+          .update({
+            name: updated.name,
+            category_id: updated.categoryId,
+            category_name: updated.categoryName,
+            prices: updated.prices,
+            portion_labels: updated.portionLabels ?? null,
+            description: updated.description ?? null,
+            note: updated.note ?? null,
+            available: updated.available,
+            popular: Boolean(updated.popular),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', id);
+        if (error) throw new Error(error.message || 'Failed to update dish');
+        setItems((prev) => prev.map((i) => (i.id === id ? updated : i)));
+        return updated;
+      }
       const tok = getStaffToken();
       const headers = getStaffHeaders();
       const isStockOnly =
@@ -1368,11 +1998,37 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
       return updated;
     },
-    [applyLocalStockPatch]
+    [applyLocalStockPatch, categories, items]
   );
 
   const bulkUpdateStock = useCallback(
     async (input: { available: boolean; categoryId?: string; ids?: string[] }) => {
+      if (backendModeRef.current === 'supabase') {
+        const idSet = Array.isArray(input.ids) ? new Set(input.ids) : null;
+        const targetIds = items
+          .filter((item) => {
+            const matches = idSet
+              ? idSet.has(item.id)
+              : input.categoryId && input.categoryId !== 'all'
+                ? item.categoryId === input.categoryId
+                : true;
+            return matches && item.available !== input.available;
+          })
+          .map((i) => i.id);
+        if (targetIds.length === 0) return 0;
+        const { error } = await supabase
+          .from(SUPABASE_TABLES.menuItems)
+          .update({ available: input.available, updated_at: new Date().toISOString() })
+          .in('id', targetIds);
+        if (error) throw new Error(error.message || 'Failed to update stock');
+        const changedSet = new Set(targetIds);
+        setItems((prev) =>
+          prev.map((i) =>
+            changedSet.has(i.id) ? { ...i, available: input.available } : i
+          )
+        );
+        return targetIds.length;
+      }
       const tok = getStaffToken();
       const res = await fetch(apiPath('/api/menu/bulk-stock'), {
         method: 'POST',
@@ -1435,10 +2091,19 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       }
       return json.updatedCount || 0;
     },
-    []
+    [items]
   );
 
   const deleteMenuItem = useCallback(async (id: string) => {
+    if (backendModeRef.current === 'supabase') {
+      const { error } = await supabase
+        .from(SUPABASE_TABLES.menuItems)
+        .delete()
+        .eq('id', id);
+      if (error) throw new Error(error.message || 'Failed to delete dish');
+      setItems((prev) => prev.filter((i) => i.id !== id));
+      return;
+    }
     const res = await fetch(apiPath(`/api/menu/${encodeURIComponent(id)}`), {
       method: 'DELETE',
       credentials: 'same-origin',
@@ -1455,6 +2120,43 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       tableLabel?: string;
       score: number;
     }) => {
+      if (backendModeRef.current === 'supabase') {
+        try {
+          const numericScore = Math.floor(Number(input.score));
+          const finalName = input.playerName.trim().slice(0, 24) || 'Guest Diner';
+          const metricLabel =
+            input.gameId === 'catcher'
+              ? `${numericScore} pts`
+              : input.gameId === 'tictactoe'
+                ? `${numericScore} ${numericScore === 1 ? 'win' : 'wins'}`
+                : `${numericScore} moves`;
+          const row: GameScoreRow = {
+            id: `gs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            game_id: input.gameId,
+            player_name: finalName,
+            table_label: input.tableLabel?.trim().slice(0, 20) || null,
+            score: numericScore,
+            metric_label: metricLabel,
+            created_at: new Date().toISOString(),
+          };
+          const { error } = await supabase.from(SUPABASE_TABLES.gameScores).insert(row);
+          if (error) return { ok: false, rank: null, synced: false };
+          const { data: allRows } = await supabase
+            .from(SUPABASE_TABLES.gameScores)
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(200);
+          if (Array.isArray(allRows)) {
+            const nextBoard = buildLeaderboardFromRows(allRows as GameScoreRow[]);
+            setLeaderboard(nextBoard);
+            const rankIdx = nextBoard[input.gameId].findIndex((x) => x.id === row.id);
+            return { ok: true, rank: rankIdx !== -1 ? rankIdx + 1 : null, synced: true };
+          }
+          return { ok: true, rank: null, synced: true };
+        } catch {
+          return { ok: false, rank: null, synced: false };
+        }
+      }
       try {
         const res = await fetch(apiPath('/api/games/score'), {
           method: 'POST',
@@ -1494,6 +2196,31 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       dish: string;
       quote: string;
     }) => {
+      if (backendModeRef.current === 'supabase') {
+        const review: GuestReview = {
+          id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: input.name.trim().slice(0, 48),
+          locality: input.locality.trim().slice(0, 60) || 'Nava Raipur Diner',
+          rating: Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5))),
+          dish: input.dish.trim().slice(0, 60) || 'Family Dining',
+          quote: input.quote.trim().slice(0, 320),
+          createdAt: new Date().toISOString(),
+        };
+        const { error } = await supabase.from(SUPABASE_TABLES.reviews).insert({
+          id: review.id,
+          name: review.name,
+          locality: review.locality,
+          rating: review.rating,
+          dish: review.dish,
+          quote: review.quote,
+          created_at: review.createdAt,
+        });
+        if (error) throw new Error(error.message || 'Could not submit review right now.');
+        const nextReviews = [review, ...reviewsRef.current];
+        setReviews(nextReviews);
+        setStats(computeStatsFromData(ordersRef.current, nextReviews));
+        return review;
+      }
       const { res, data: json } = await safeJsonFetch<{
         ok?: boolean;
         review?: GuestReview;
@@ -1521,6 +2248,17 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   );
 
   const deleteReview = useCallback(async (id: string) => {
+    if (backendModeRef.current === 'supabase') {
+      const { error } = await supabase
+        .from(SUPABASE_TABLES.reviews)
+        .delete()
+        .eq('id', id);
+      if (error) throw new Error(error.message || 'Failed to delete review');
+      const nextReviews = reviewsRef.current.filter((r) => r.id !== id);
+      setReviews(nextReviews);
+      setStats(computeStatsFromData(ordersRef.current, nextReviews));
+      return;
+    }
     const { res, data: json } = await safeJsonFetch<{
       stats?: RestaurantStats;
       error?: string;
@@ -1538,6 +2276,15 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const resetLeaderboard = useCallback(async () => {
+    if (backendModeRef.current === 'supabase') {
+      const { error } = await supabase
+        .from(SUPABASE_TABLES.gameScores)
+        .delete()
+        .neq('id', '');
+      if (error) throw new Error(error.message || 'Failed to reset leaderboard');
+      setLeaderboard({ catcher: [], memory_easy: [], memory_classic: [], tictactoe: [] });
+      return;
+    }
     const { res, data: json } = await safeJsonFetch<{
       leaderboard?: GamesLeaderboardState;
       error?: string;
@@ -1557,6 +2304,27 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     async (orderNumber: string, phone: string): Promise<Order> => {
       const cleanOrd = orderNumber.trim().toUpperCase();
       const cleanPhone = phone.replace(/\D/g, '');
+      if (backendModeRef.current === 'supabase') {
+        const { data, error } = await supabase
+          .from(SUPABASE_TABLES.orders)
+          .select('*')
+          .ilike('order_number', cleanOrd)
+          .limit(1);
+        if (error || !Array.isArray(data) || data.length === 0) {
+          throw new Error(`Order "${cleanOrd}" not found.`);
+        }
+        const found = rowToOrder(data[0] as OrderRow);
+        const storedDigits = (found.customerPhone || '').replace(/\D/g, '');
+        if (
+          storedDigits &&
+          (!cleanPhone || !storedDigits.endsWith(cleanPhone.slice(-4)))
+        ) {
+          throw new Error(
+            'Phone verification did not match this order. Enter the last 4 or full digits of your mobile number.'
+          );
+        }
+        return found;
+      }
       const res = await fetch(
         apiPath(
           `/api/orders/track?orderNumber=${encodeURIComponent(cleanOrd)}&phone=${encodeURIComponent(cleanPhone)}`
