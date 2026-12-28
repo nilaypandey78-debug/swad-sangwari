@@ -110,10 +110,22 @@ $$;
 
 grant execute on function public.next_swad_order_number() to anon, authenticated;
 
--- 9. Row Level Security (RLS)
--- NOTE: Policies below allow the restaurant web app and Staff Portal to read/write
+-- 9. Grants & Row Level Security (RLS)
+-- NOTE: New Supabase projects restrict default table privileges on `public` for
+-- `anon` / `authenticated` roles, so explicit GRANTs are required alongside RLS.
+-- Policies below allow the restaurant web app and Staff Portal to read/write
 -- directly using your publishable key (no Supabase user login required yet).
 -- You can tighten write policies later by enabling Supabase Auth for staff accounts.
+grant usage on schema public to anon, authenticated;
+grant usage, select on sequence public.swad_order_seq to anon, authenticated;
+
+grant select, insert, update, delete on table public.swad_categories to anon, authenticated;
+grant select, insert, update, delete on table public.swad_menu_items to anon, authenticated;
+grant select, insert, update, delete on table public.swad_tables to anon, authenticated;
+grant select, insert, update, delete on table public.swad_orders to anon, authenticated;
+grant select, insert, update, delete on table public.swad_reviews to anon, authenticated;
+grant select, insert, update, delete on table public.swad_game_scores to anon, authenticated;
+
 alter table public.swad_categories enable row level security;
 alter table public.swad_menu_items enable row level security;
 alter table public.swad_tables enable row level security;
