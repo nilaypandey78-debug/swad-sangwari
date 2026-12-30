@@ -15,6 +15,7 @@ import { DishAddControl } from '../components/DishAddControl.tsx';
 import { TableGamesModal } from '../components/games/TableGamesLounge.tsx';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type { MenuItem, OrderStatus } from '../types.ts';
+import { getAreaLabel, getTableArea, partitionTables } from '../utils/tableZones.ts';
 
 interface MenuPageProps {
   initialCategory?: string | null;
@@ -132,13 +133,13 @@ export function MenuPage({
               </div>
               <div>
                 <p className="text-sm font-semibold text-[var(--foreground)]">
-                  Dining at {activeTable.label}{' '}
+                  Table Pickup · {activeTable.label}{' '}
                   <span className="text-[var(--muted-foreground)] font-normal">
-                    · {activeTable.zone} · {activeTable.capacity} seats
+                    · {getAreaLabel(getTableArea(activeTable))} · {activeTable.capacity} seats
                   </span>
                 </p>
                 <p className="text-xs text-[var(--primary)]">
-                  Orders sent directly to Swad Sangwari Kitchen
+                  Orders sent directly to Swad Sangwari Kitchen for {activeTable.label}
                 </p>
               </div>
             </div>
@@ -179,10 +180,10 @@ export function MenuPage({
               <ShoppingBag className="h-4 w-4 shrink-0 text-[var(--primary)]" />
               <span>
                 <strong className="text-[var(--primary)]">
-                  Self-Pickup &amp; Dine-In Open
+                  Pickup Tables &amp; Dine-In Open
                 </strong>
                 {' · '}
-                Express Self-Pickup &amp; Dine-In Table QR Ordering
+                4 Inside Pickup Tables · 1 Outside Pickup Table
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -195,7 +196,7 @@ export function MenuPage({
                 <span>{cartCount > 0 ? `Checkout (${cartCount})` : 'Track / Cart'}</span>
               </button>
               <label htmlFor="quick-table-pick" className="sr-only">
-                Select table
+                Select table for Table Pickup
               </label>
               <select
                 id="quick-table-pick"
@@ -208,12 +209,32 @@ export function MenuPage({
                 }}
                 className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-xs text-[var(--foreground)]"
               >
-                <option value="">Select Table for Dine-In…</option>
-                {tables.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label} ({t.zone})
-                  </option>
-                ))}
+                <option value="">Select Table Pickup…</option>
+                {(() => {
+                  const { inside, outside } = partitionTables(tables);
+                  return (
+                    <>
+                      {inside.length > 0 && (
+                        <optgroup label={`Inside Restaurant (${inside.length})`}>
+                          {inside.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.label} (Inside · {t.capacity} seats)
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {outside.length > 0 && (
+                        <optgroup label={`Outside Restaurant (${outside.length})`}>
+                          {outside.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.label} (Outside · {t.capacity} seats)
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </>
+                  );
+                })()}
               </select>
             </div>
           </div>
@@ -241,7 +262,7 @@ export function MenuPage({
               </div>
               <div className="flex flex-wrap items-center gap-4">
                 {liveTableOrders.slice(0, 3).map((ord) => (
-                  <div key={ord.id} className="flex items-center gap-2 text-xs">
+                  <div key={ord.id} className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-semibold text-[var(--foreground)]">
                       {ord.orderNumber}
                     </span>
@@ -258,8 +279,21 @@ export function MenuPage({
                       {(ord.status === 'ready' || ord.status === 'served') && (
                         <CheckCircle2 className="h-3.5 w-3.5" />
                       )}
-                      {ORDER_STATUS_TEXT[ord.status]}
+                      {ord.type === 'takeaway' && ord.status === 'ready'
+                        ? 'Ready for Pickup'
+                        : ORDER_STATUS_TEXT[ord.status]}
                     </span>
+                    {ord.type === 'takeaway' && ord.tableLabel && (
+                      <span className="rounded border border-emerald-500/40 bg-emerald-950/30 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                        Pick up: {ord.tableLabel} (
+                        {getAreaLabel(
+                          getTableArea(
+                            tables.find((t) => t.id === ord.tableId) || ord.tableLabel
+                          )
+                        )}
+                        )
+                      </span>
+                    )}
                     <span className="tabular-nums text-[var(--muted-foreground)]">
                       (₹{ord.total})
                     </span>

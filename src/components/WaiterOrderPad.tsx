@@ -16,6 +16,7 @@ import {
   SOUP_SPLIT_BOWL_FEE,
   SOUP_SPLIT_LABEL,
 } from '../utils/soupSplit.ts';
+import { partitionTables } from '../utils/tableZones.ts';
 
 interface WaiterOrderPadProps {
   initialTableId?: string | null;
@@ -414,7 +415,7 @@ export function WaiterOrderPad({
                     : 'text-[var(--muted-foreground)]'
                 }`}
               >
-                Dine-In Table
+                Dine-In
               </button>
               <button
                 type="button"
@@ -425,47 +426,69 @@ export function WaiterOrderPad({
                     : 'text-[var(--muted-foreground)]'
                 }`}
               >
-                Counter Takeaway
+                Pickup Table
               </button>
             </div>
           </div>
 
-          {orderType === 'dine-in' ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
-              {tables.map((t) => {
-                const active = selectedTableId === t.id;
-                const st = TABLE_STATUS_LABEL[t.status];
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSelectedTableId(t.id)}
-                    className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors ${
-                      active
-                        ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--foreground)]'
-                        : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:border-[var(--primary)]/50 hover:text-[var(--foreground)]'
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-[var(--foreground)]">
-                        {t.label}
-                      </span>
-                      <span
-                        className={`h-2 w-2 rounded-full ${st.dotClass}`}
-                        title={st.label}
-                      />
-                    </div>
-                    <span className="mt-0.5 text-[11px] opacity-80">
-                      {st.label} · {t.capacity}s
+          {orderType === 'dine-in' ? (() => {
+            const { inside, outside } = partitionTables(tables);
+            const renderBtn = (t: (typeof tables)[number]) => {
+              const active = selectedTableId === t.id;
+              const st = TABLE_STATUS_LABEL[t.status];
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSelectedTableId(t.id)}
+                  className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors ${
+                    active
+                      ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--foreground)]'
+                      : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:border-[var(--primary)]/50 hover:text-[var(--foreground)]'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-[var(--foreground)] truncate">
+                      {t.label}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${st.dotClass}`}
+                      title={st.label}
+                    />
+                  </div>
+                  <span className="mt-0.5 text-[11px] opacity-80">
+                    {st.label} · {t.capacity}s
+                  </span>
+                </button>
+              );
+            };
+            return (
+              <div className="space-y-2.5">
+                <div>
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)]">
+                    Inside Restaurant ({inside.length})
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {inside.map(renderBtn)}
+                  </div>
+                </div>
+                {outside.length > 0 && (
+                  <div>
+                    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sky-300">
+                      Outside Restaurant ({outside.length})
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {outside.map(renderBtn)}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })() : (
             <p className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 text-xs text-[var(--muted-foreground)]">
-              Order will be placed as a <strong className="text-[var(--foreground)]">Counter Takeaway</strong>{' '}
-              ticket under waiter <strong className="text-[var(--primary)]">{waiterName || 'Staff'}</strong>.
+              Order goes to the Admin Portal as a <strong className="text-[var(--foreground)]">Pickup Order</strong>{' '}
+              — <strong className="text-[var(--primary)]">Admin</strong> will assign the Pickup Table (Inside or Outside)
+              and instruct the customer.
             </p>
           )}
         </div>

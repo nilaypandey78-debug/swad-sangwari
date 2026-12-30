@@ -12,6 +12,7 @@ import {
   Gamepad2,
   LayoutGrid,
   Lock,
+  MessageCircle,
   Pencil,
   Plus,
   Printer,
@@ -44,6 +45,14 @@ import type {
   TableInfo,
   TableStatus,
 } from '../types.ts';
+import {
+  getAreaLabel,
+  getTableArea,
+  INSIDE_ZONE_LABEL,
+  OUTSIDE_ZONE_LABEL,
+  partitionTables,
+  type TableArea,
+} from '../utils/tableZones.ts';
 
 type AdminTab = 'orders' | 'waiter' | 'tables' | 'menu' | 'community';
 
@@ -148,6 +157,7 @@ export function AdminPage({
     tables,
     orders,
     updateOrderStatus,
+    assignOrderTable,
     updateTable,
     createTable,
     deleteTable,
@@ -172,6 +182,7 @@ export function AdminPage({
   const [orderStatusFilter, setOrderStatusFilter] = useState<'active' | 'all' | OrderStatus>('active');
   const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | OrderType>('all');
   const [orderSourceFilter, setOrderSourceFilter] = useState<'all' | OrderSource>('all');
+  const [orderAreaFilter, setOrderAreaFilter] = useState<'all' | TableArea>('all');
   const [orderSearch, setOrderSearch] = useState('');
 
   // Table & QR modals
@@ -180,11 +191,17 @@ export function AdminPage({
   const [showAddTable, setShowAddTable] = useState(false);
   const [newTableLabel, setNewTableLabel] = useState('');
   const [newTableSeats, setNewTableSeats] = useState('4');
-  const [newTableZone, setNewTableZone] = useState('Main Hall');
+  const [newTableZone, setNewTableZone] = useState<string>(INSIDE_ZONE_LABEL);
+  const [editingTable, setEditingTable] = useState<TableInfo | null>(null);
+  const [editTableLabel, setEditTableLabel] = useState('');
+  const [editTableSeats, setEditTableSeats] = useState('4');
+  const [editTableZone, setEditTableZone] = useState<string>(INSIDE_ZONE_LABEL);
   const [printTableScope, setPrintTableScope] = useState<'all' | string | null>(
     null
   );
   const [qrDownloadingId, setQrDownloadingId] = useState<string | null>(null);
+  const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState('');
 
   // Menu manager state
   const [menuSearch, setMenuSearch] = useState('');
@@ -242,6 +259,12 @@ export function AdminPage({
       if (orderSourceFilter !== 'all' && (o.source || 'customer_web') !== orderSourceFilter) {
         return false;
       }
+      if (orderAreaFilter !== 'all') {
+        if (!o.tableId && !o.tableLabel) return false;
+        const tbl = tables.find((t) => t.id === o.tableId);
+        const area = getTableArea(tbl || o.tableLabel);
+        if (area !== orderAreaFilter) return false;
+      }
       if (!q) return true;
       return (
         o.orderNumber.toLowerCase().includes(q) ||
@@ -251,7 +274,7 @@ export function AdminPage({
         o.items.some((i) => i.name.toLowerCase().includes(q))
       );
     });
-  }, [orders, orderStatusFilter, orderTypeFilter, orderSourceFilter, orderSearch]);
+  }, [orders, orderStatusFilter, orderTypeFilter, orderSourceFilter, orderAreaFilter, orderSearch, tables]);
 
   const outOfStockItems = useMemo(
     () => items.filter((item) => !item.available),
@@ -414,11 +437,65 @@ export function AdminPage({
     await createTable({
       label: newTableLabel.trim() || undefined,
       capacity: Number(newTableSeats) || 4,
-      zone: newTableZone.trim() || 'Main Hall',
+      zone: newTableZone.trim() || INSIDE_ZONE_LABEL,
     });
     setNewTableLabel('');
     setNewTableSeats('4');
+    setNewTableZone(INSIDE_ZONE_LABEL);
     setShowAddTable(false);
+  };
+
+  const openEditTableModal = (table: TableInfo) => {
+    setEditingTable(table);
+    setEditTableLabel(table.label);
+    setEditTableSeats(String(table.capacity));
+    setEditTableZone(
+      getTableArea(table) === 'outside' ? OUTSIDE_ZONE_LABEL : INSIDE_ZONE_LABEL
+    );
+  };
+
+  const handleEditTableSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTable) return;
+    await updateTable(editingTable.id, {
+      label: editTableLabel.trim() || editingTable.label,
+      capacity: Math.max(1, Math.min(24, Number(editTableSeats) || 4)),
+      zone: editTableZone.trim() || INSIDE_ZONE_LABEL,
+    });
+    setEditingTable(null);
+  };
+
+  const handleAssignPickupTable = async (
+    orderId: string,
+    tableId: string | null,
+    markReady = false
+  ) => {
+    setAssignError('');
+    setAssigningOrderId(orderId);
+    try {
+      await assignOrderTable(orderId, tableId, { markReady });
+    } catch (err) {
+      setAssignError(
+        err instanceof Error ? err.message : 'Could not assign pickup table.'
+      );
+    } finally {
+      setAssigningOrderId(null);
+    }
+  };
+
+  const getCustomerPickupWhatsAppUrl = (order: Order) => {
+    const digits = (order.customerPhone || '').replace(/\D/g, '').slice(-10);
+    if (digits.length !== 10 || !order.tableLabel) return null;
+    const tbl = tables.find((t) => t.id === order.tableId);
+    const area = getAreaLabel(getTableArea(tbl || order.tableLabel));
+    const msg = [
+      `Hi${order.customerName ? ` ${order.customerName}` : ''}!`,
+      `Your Swad Sangwari order ${order.orderNumber} (₹${order.total}) ${
+        order.status === 'ready' ? 'is ready for pickup.' : 'is being prepared.'
+      }`,
+      `Please pick up your order from: ${order.tableLabel} (${area}).`,
+    ].join('\n');
+    return `https://wa.me/91${digits}?text=${encodeURIComponent(msg)}`;
   };
 
   const handlePrintQrs = (scope: 'all' | string = 'all') => {
@@ -867,8 +944,21 @@ export function AdminPage({
                     aria-label="Filter by order type"
                   >
                     <option value="all">All Channels</option>
+                    <option value="takeaway">Pickup Tables</option>
                     <option value="dine-in">Dine-In</option>
-                    <option value="takeaway">Self Pickup</option>
+                  </select>
+
+                  <select
+                    value={orderAreaFilter}
+                    onChange={(e) =>
+                      setOrderAreaFilter(e.target.value as 'all' | TableArea)
+                    }
+                    className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs text-[var(--foreground)]"
+                    aria-label="Filter by table area"
+                  >
+                    <option value="all">All Areas</option>
+                    <option value="inside">Inside Pickup Tables</option>
+                    <option value="outside">Outside Pickup Table</option>
                   </select>
 
                   <div className="relative">
@@ -925,10 +1015,27 @@ export function AdminPage({
                             <div>
                               <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
                                 <span className="font-semibold text-[var(--primary)]">
-                                  {order.type === 'dine-in'
-                                    ? order.tableLabel || 'Dine-In'
-                                    : 'Self Pickup'}
+                                  {order.type === 'takeaway'
+                                    ? order.tableLabel
+                                      ? `Pickup Table · ${order.tableLabel}`
+                                      : 'Self Pickup'
+                                    : `Dine-In · ${order.tableLabel || 'Table'}`}
                                 </span>
+                                {(order.tableId || order.tableLabel) && (() => {
+                                  const tbl = tables.find((t) => t.id === order.tableId);
+                                  const area = getTableArea(tbl || order.tableLabel);
+                                  return (
+                                    <span
+                                      className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                        area === 'outside'
+                                          ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+                                          : 'border-[var(--primary)]/35 bg-[var(--primary)]/10 text-[var(--primary)]'
+                                      }`}
+                                    >
+                                      {getAreaLabel(area)}
+                                    </span>
+                                  );
+                                })()}
                                 <span aria-hidden="true">·</span>
                                 <span className="font-medium text-[var(--foreground)]/85">
                                   {order.source === 'waiter'
@@ -951,7 +1058,11 @@ export function AdminPage({
                             <span
                               className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${st.badgeClass}`}
                             >
-                              {st.label}
+                              {order.type === 'takeaway' && order.status === 'ready'
+                                ? 'Ready for Pickup'
+                                : order.type === 'takeaway' && order.status === 'served'
+                                ? 'Picked Up'
+                                : st.label}
                             </span>
                           </div>
 
@@ -1006,6 +1117,122 @@ export function AdminPage({
                               Kitchen note: {order.notes}
                             </p>
                           )}
+
+                          {/* Admin-Only Pickup Table Instruction Panel */}
+                          {order.type === 'takeaway' &&
+                            !['served', 'cancelled'].includes(order.status) && (() => {
+                              const { inside, outside } = partitionTables(tables);
+                              const busy = assigningOrderId === order.id;
+                              const waUrl = getCustomerPickupWhatsAppUrl(order);
+                              return (
+                                <div className="mt-3 rounded-xl border border-[var(--primary)]/30 bg-[var(--background)]/80 p-3 space-y-2.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span className="font-semibold text-[var(--primary)]">
+                                      {order.tableLabel
+                                        ? `Pickup Instructed: ${order.tableLabel} (${getAreaLabel(
+                                            getTableArea(
+                                              tables.find((t) => t.id === order.tableId) ||
+                                                order.tableLabel
+                                            )
+                                          )})`
+                                        : 'Assign Pickup Table (Admin Only)'}
+                                    </span>
+                                    {order.tableId && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void handleAssignPickupTable(order.id, null)
+                                        }
+                                        className="text-[11px] text-[var(--muted-foreground)] hover:text-rose-300 disabled:opacity-50"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {inside.map((t) => {
+                                      const selected = order.tableId === t.id;
+                                      return (
+                                        <button
+                                          key={t.id}
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void handleAssignPickupTable(order.id, t.id)
+                                          }
+                                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                                            selected
+                                              ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+                                              : 'border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)]'
+                                          }`}
+                                          title={`Inside · ${t.label}`}
+                                        >
+                                          {t.label}
+                                        </button>
+                                      );
+                                    })}
+                                    {outside.map((t) => {
+                                      const selected = order.tableId === t.id;
+                                      return (
+                                        <button
+                                          key={t.id}
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void handleAssignPickupTable(order.id, t.id)
+                                          }
+                                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                                            selected
+                                              ? 'border-sky-400 bg-sky-400 text-slate-950'
+                                              : 'border-sky-500/40 bg-sky-500/10 text-sky-200 hover:border-sky-400'
+                                          }`}
+                                          title={`Outside · ${t.label}`}
+                                        >
+                                          {t.label} (Out)
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {(order.tableId || assignError) && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                      {order.tableId && order.status !== 'ready' && (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void handleAssignPickupTable(
+                                              order.id,
+                                              order.tableId!,
+                                              true
+                                            )
+                                          }
+                                          className="rounded-lg border border-emerald-500/45 bg-emerald-950/35 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50"
+                                        >
+                                          Mark Ready &amp; Instruct Customer
+                                        </button>
+                                      )}
+                                      {waUrl && (
+                                        <a
+                                          href={waUrl}
+                                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-semibold text-[var(--foreground)] hover:border-emerald-400 hover:text-emerald-300"
+                                        >
+                                          <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
+                                          <span>WhatsApp Instruction</span>
+                                        </a>
+                                      )}
+                                      {assignError && (
+                                        <span className="text-[11px] text-rose-300">
+                                          {assignError}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                         </div>
 
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-2">
@@ -1032,7 +1259,13 @@ export function AdminPage({
                                 className="btn-gold-sm"
                               >
                                 <CheckCircle2 className="h-4 w-4" />
-                                <span>{st.nextLabel}</span>
+                                <span>
+                                  {order.type === 'takeaway' && st.nextStatus === 'ready'
+                                    ? 'Ready for Pickup'
+                                    : order.type === 'takeaway' && st.nextStatus === 'served'
+                                    ? 'Mark Picked Up'
+                                    : st.nextLabel}
+                                </span>
                               </button>
                             )}
                           </div>
@@ -1095,9 +1328,23 @@ export function AdminPage({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {tables.map((table) => {
+              {(() => {
+                const { inside, outside } = partitionTables(tables);
+                const insideOccupied = inside.filter((t) => t.status !== 'available').length;
+                const outsideOccupied = outside.filter((t) => t.status !== 'available').length;
+                const activeTableOrders = orders.filter(
+                  (o) =>
+                    Boolean(o.tableId || o.tableLabel) &&
+                    !['served', 'cancelled'].includes(o.status)
+                );
+                const activePickupCount = activeTableOrders.filter(
+                  (o) => o.type === 'takeaway'
+                ).length;
+                const activeTableTotal = activeTableOrders.reduce((s, o) => s + o.total, 0);
+
+                const renderTableCard = (table: TableInfo) => {
                   const info = TABLE_STATUS_INFO[table.status];
+                  const area = getTableArea(table);
                   const tableOrders = orders.filter(
                     (o) =>
                       o.tableId === table.id &&
@@ -1116,10 +1363,19 @@ export function AdminPage({
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <p className="text-xs text-[var(--muted-foreground)]">
-                              {table.zone} · {table.capacity} Seats
-                            </p>
-                            <h3 className="mt-0.5 font-display text-2xl font-semibold">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+                              <span
+                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                  area === 'outside'
+                                    ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+                                    : 'border-[var(--primary)]/35 bg-[var(--primary)]/10 text-[var(--primary)]'
+                                }`}
+                              >
+                                {getAreaLabel(area)}
+                              </span>
+                              <span>· Pickup Table · {table.capacity} Seats</span>
+                            </div>
+                            <h3 className="mt-1 font-display text-2xl font-semibold">
                               {table.label}
                             </h3>
                           </div>
@@ -1131,13 +1387,48 @@ export function AdminPage({
                           </span>
                         </div>
 
-                        <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--background)]/80 p-3 text-xs">
+                        <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--background)]/80 p-3 text-xs space-y-2">
                           {tableOrders.length === 0 ? (
-                            <p className="text-[var(--muted-foreground)]">
-                              No active kitchen orders
-                            </p>
+                            <div className="space-y-2">
+                              <p className="text-[var(--muted-foreground)]">
+                                No active orders waiting at this pickup table
+                              </p>
+                              {(() => {
+                                const unassignedPickups = orders.filter(
+                                  (o) =>
+                                    o.type === 'takeaway' &&
+                                    !o.tableId &&
+                                    !['served', 'cancelled'].includes(o.status)
+                                );
+                                if (unassignedPickups.length === 0) return null;
+                                return (
+                                  <select
+                                    defaultValue=""
+                                    disabled={Boolean(assigningOrderId)}
+                                    onChange={(e) => {
+                                      const ordId = e.target.value;
+                                      if (!ordId) return;
+                                      e.target.value = '';
+                                      void handleAssignPickupTable(ordId, table.id);
+                                    }}
+                                    className="w-full rounded-lg border border-[var(--primary)]/40 bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--foreground)]"
+                                    aria-label={`Assign waiting pickup order to ${table.label}`}
+                                  >
+                                    <option value="">
+                                      Assign Waiting Pickup Order ({unassignedPickups.length})…
+                                    </option>
+                                    {unassignedPickups.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.orderNumber}
+                                        {p.customerName ? ` · ${p.customerName}` : ''} (₹{p.total})
+                                      </option>
+                                    ))}
+                                  </select>
+                                );
+                              })()}
+                            </div>
                           ) : (
-                            <div className="space-y-1">
+                            <>
                               <div className="flex justify-between font-semibold">
                                 <span>
                                   {tableOrders.length} active{' '}
@@ -1147,12 +1438,43 @@ export function AdminPage({
                                   ₹{runningTotal}
                                 </span>
                               </div>
-                              <p className="truncate text-[var(--muted-foreground)]">
-                                {tableOrders
-                                  .map((o) => o.orderNumber)
-                                  .join(', ')}
-                              </p>
-                            </div>
+                              <div className="divide-y divide-[var(--border)]/70">
+                                {tableOrders.map((ord) => {
+                                  const ordMeta = ORDER_STATUS_INFO[ord.status];
+                                  return (
+                                    <div
+                                      key={ord.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 py-1.5"
+                                    >
+                                      <span className="min-w-0 truncate">
+                                        <strong className="text-[var(--foreground)]">
+                                          {ord.orderNumber}
+                                        </strong>
+                                        {ord.customerName ? ` · ${ord.customerName}` : ''}
+                                        <span className="ml-1.5 text-[10px] uppercase tracking-wide text-[var(--primary)]">
+                                          {ord.type === 'takeaway' ? 'Pickup' : 'Dine-In'}
+                                        </span>
+                                      </span>
+                                      {ordMeta.nextStatus && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateOrderStatus(ord.id, ordMeta.nextStatus!)
+                                          }
+                                          className="rounded-md border border-[var(--primary)]/40 bg-[var(--primary)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-colors whitespace-nowrap"
+                                        >
+                                          {ord.type === 'takeaway' && ordMeta.nextStatus === 'ready'
+                                            ? 'Ready for Pickup'
+                                            : ord.type === 'takeaway' && ordMeta.nextStatus === 'served'
+                                            ? 'Picked Up'
+                                            : ordMeta.nextLabel}
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </>
                           )}
                         </div>
                       </div>
@@ -1188,10 +1510,19 @@ export function AdminPage({
                           >
                             <Download className="h-3.5 w-3.5" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditTableModal(table)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)]"
+                            title="Edit table label, seats, or area"
+                            aria-label={`Edit ${table.label}`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
                           <a
                             href={getTableQrUrl(table.id)}
                             className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)]"
-                            title="Open verified customer phone menu for this table"
+                            title="Open customer Table Pickup menu for this table"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                           </a>
@@ -1233,8 +1564,86 @@ export function AdminPage({
                       </div>
                     </article>
                   );
-                })}
-              </div>
+                };
+
+                return (
+                  <div className="space-y-6">
+                    {/* Pickup Table Area Summary */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="rounded-xl border border-[var(--primary)]/30 bg-[var(--card)] p-4">
+                        <p className="text-xs font-medium text-[var(--primary)]">
+                          Inside Pickup Tables
+                        </p>
+                        <p className="mt-1 font-display text-2xl font-semibold tabular-nums">
+                          {insideOccupied} / {inside.length}{' '}
+                          <span className="text-sm font-normal text-[var(--muted-foreground)]">
+                            busy
+                          </span>
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-sky-500/30 bg-[var(--card)] p-4">
+                        <p className="text-xs font-medium text-sky-300">
+                          Outside Pickup Table
+                        </p>
+                        <p className="mt-1 font-display text-2xl font-semibold tabular-nums">
+                          {outsideOccupied} / {outside.length}{' '}
+                          <span className="text-sm font-normal text-[var(--muted-foreground)]">
+                            busy
+                          </span>
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+                        <p className="text-xs font-medium text-[var(--muted-foreground)]">
+                          Orders Waiting at Tables
+                        </p>
+                        <p className="mt-1 font-display text-2xl font-semibold text-emerald-400 tabular-nums">
+                          {activeTableOrders.length}{' '}
+                          <span className="text-sm font-normal text-[var(--muted-foreground)]">
+                            ({activePickupCount} pickup · ₹{activeTableTotal})
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Inside Pickup Tables */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+                        <h2 className="font-display text-2xl font-semibold text-[var(--primary)]">
+                          Inside Pickup Tables ({inside.length})
+                        </h2>
+                        <span className="text-xs text-[var(--muted-foreground)]">
+                          Customer Pickup Inside Restaurant
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-2">
+                        {inside.map(renderTableCard)}
+                      </div>
+                    </div>
+
+                    {/* Outside Pickup Table */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
+                        <h2 className="font-display text-2xl font-semibold text-sky-300">
+                          Outside Pickup Table ({outside.length})
+                        </h2>
+                        <span className="text-xs text-[var(--muted-foreground)]">
+                          Customer Pickup Outside Restaurant
+                        </span>
+                      </div>
+                      {outside.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)]/50 p-6 text-center text-xs text-[var(--muted-foreground)]">
+                          No outside tables yet. Click <strong>Add Table</strong> and choose{' '}
+                          <strong>Outside</strong>.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-2">
+                          {outside.map(renderTableCard)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </section>
           )}
 
@@ -1949,19 +2358,95 @@ export function AdminPage({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
-                  Zone
+                  Area
                 </label>
-                <input
-                  type="text"
+                <select
                   value={newTableZone}
                   onChange={(e) => setNewTableZone(e.target.value)}
                   className="field"
-                />
+                >
+                  <option value={INSIDE_ZONE_LABEL}>Inside</option>
+                  <option value={OUTSIDE_ZONE_LABEL}>Outside</option>
+                </select>
               </div>
             </div>
 
             <button type="submit" className="btn-gold w-full">
               Create Table &amp; Generate QR
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Table Modal */}
+      {editingTable && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setEditingTable(null)}
+        >
+          <form
+            onSubmit={handleEditTableSubmit}
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-2xl font-semibold">
+                Edit {editingTable.label}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingTable(null)}
+                className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
+                Table Label
+              </label>
+              <input
+                type="text"
+                value={editTableLabel}
+                onChange={(e) => setEditTableLabel(e.target.value)}
+                className="field"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
+                  Seats
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={editTableSeats}
+                  onChange={(e) => setEditTableSeats(e.target.value)}
+                  className="field"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
+                  Area
+                </label>
+                <select
+                  value={editTableZone}
+                  onChange={(e) => setEditTableZone(e.target.value)}
+                  className="field"
+                >
+                  <option value={INSIDE_ZONE_LABEL}>Inside</option>
+                  <option value={OUTSIDE_ZONE_LABEL}>Outside</option>
+                </select>
+              </div>
+            </div>
+
+            <button type="submit" className="btn-gold w-full">
+              Save Table Changes
             </button>
           </form>
         </div>

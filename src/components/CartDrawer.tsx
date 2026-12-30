@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRestaurant } from '../context/RestaurantContext.tsx';
 import type { Order, OrderStatus, OrderType, PaymentMethod } from '../types.ts';
 import { isSplittableSoup } from '../utils/soupSplit.ts';
+import { getAreaLabel, getTableArea, partitionTables } from '../utils/tableZones.ts';
 
 const STATUS_META: Record<
   OrderStatus,
@@ -40,7 +41,7 @@ const STATUS_META: Record<
     colorClass: 'text-amber-400',
   },
   ready: {
-    label: 'Ready for Pickup / Serve',
+    label: 'Ready for Pickup / Table',
     step: 4,
     colorClass: 'text-emerald-400',
   },
@@ -271,9 +272,15 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
   const handleWhatsAppShare = (order: Order) => {
     const lines = [
       `*Swad Sangwari – Order ${order.orderNumber}*`,
-      order.type === 'dine-in'
-        ? `Table: ${order.tableLabel || order.tableId}`
-        : 'Type: Express Pickup',
+      order.tableLabel || order.tableId
+        ? `${order.type === 'takeaway' ? 'Pickup Table' : 'Dine-In Table'}: ${
+            order.tableLabel || order.tableId
+          } (${getAreaLabel(
+            getTableArea(
+              tables.find((t) => t.id === order.tableId) || order.tableLabel
+            )
+          )})`
+        : 'Type: Self Pickup',
       order.pickupTime ? `Pickup: ${order.pickupTime}` : '',
       ...order.items.map(
         (i) =>
@@ -428,6 +435,24 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       <p className="font-semibold text-[var(--primary)] tabular-nums">
                         Total: ₹{liveLookupOrder.total}
                       </p>
+                      {liveLookupOrder.type === 'takeaway' && (
+                        liveLookupOrder.tableLabel ? (
+                          <p className="rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-1.5 text-xs font-semibold text-emerald-300">
+                            Pick up from {liveLookupOrder.tableLabel} (
+                            {getAreaLabel(
+                              getTableArea(
+                                tables.find((t) => t.id === liveLookupOrder.tableId) ||
+                                  liveLookupOrder.tableLabel
+                              )
+                            )}
+                            )
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-[var(--muted-foreground)]">
+                            Waiting for Admin to assign your pickup table.
+                          </p>
+                        )
+                      )}
                     </div>
                   )}
                 </div>
@@ -444,8 +469,12 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       <h3 className="font-display text-xl font-semibold">
                         {livePlacedOrder.orderNumber}
                         {livePlacedOrder.tableLabel
-                          ? ` · ${livePlacedOrder.tableLabel}`
-                          : ' · Express Pickup'}
+                          ? ` · ${
+                              livePlacedOrder.type === 'takeaway'
+                                ? 'Pickup at '
+                                : ''
+                            }${livePlacedOrder.tableLabel}`
+                          : ' · Self Pickup'}
                       </h3>
                     </div>
                     <span
@@ -456,6 +485,46 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       {STATUS_META[livePlacedOrder.status].label}
                     </span>
                   </div>
+
+                  {/* Admin Pickup Table Instruction Banner */}
+                  {livePlacedOrder.type === 'takeaway' &&
+                    livePlacedOrder.status !== 'cancelled' && (
+                      livePlacedOrder.tableLabel ? (
+                        <div
+                          className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                            livePlacedOrder.status === 'ready'
+                              ? 'border-emerald-400/60 bg-emerald-950/40 text-emerald-200'
+                              : 'border-[var(--primary)]/45 bg-[var(--primary)]/10 text-[var(--foreground)]'
+                          }`}
+                        >
+                          <p className="font-semibold text-[13px]">
+                            {livePlacedOrder.status === 'ready'
+                              ? `Ready! Please pick up from ${livePlacedOrder.tableLabel}`
+                              : `Assigned Pickup Table: ${livePlacedOrder.tableLabel}`}
+                            <span className="ml-1.5 text-[11px] font-medium opacity-85">
+                              (
+                              {getAreaLabel(
+                                getTableArea(
+                                  tables.find((t) => t.id === livePlacedOrder.tableId) ||
+                                    livePlacedOrder.tableLabel
+                                )
+                              )}
+                              )
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-[11px] opacity-80">
+                            {livePlacedOrder.status === 'ready'
+                              ? 'Your order is placed on this table and ready to collect.'
+                              : 'Wait here — we will mark it Ready as soon as it is placed on the table.'}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[11px] text-[var(--muted-foreground)]">
+                          Our admin will assign your <strong className="text-[var(--foreground)]">Pickup Table</strong>{' '}
+                          (Inside or Outside) and show it right here when ready.
+                        </p>
+                      )
+                    )}
 
                   {/* 4-step progress indicator */}
                   <div className="grid grid-cols-4 gap-1.5 pt-1">
@@ -560,8 +629,8 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       Your cart is empty
                     </p>
                     <p className="text-sm text-[var(--muted-foreground)]">
-                      Add dishes to order for Express Pickup or Dine-In table
-                      service.
+                      Add dishes and pick up from one of our 5 Pickup Tables
+                      (4 Inside · 1 Outside), or order Dine-In.
                     </p>
                   </div>
                   <button
@@ -717,8 +786,8 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-1">
                         {(
                           [
-                            { id: 'takeaway', label: 'Self Pickup' },
-                            { id: 'dine-in', label: 'Dine-In QR' },
+                            { id: 'takeaway', label: 'Pickup Table' },
+                            { id: 'dine-in', label: 'Dine-In' },
                           ] as const
                         ).map((mode) => (
                           <button
@@ -737,26 +806,71 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                       </div>
                     </div>
 
-                    {orderType === 'dine-in' && (
-                      <div>
-                        <label
-                          htmlFor="cart-table-select"
-                          className="mb-1.5 block text-xs font-medium text-[var(--muted-foreground)]"
-                        >
-                          Select Your Table
-                        </label>
-                        <select
-                          id="cart-table-select"
-                          value={selectedTableId}
-                          onChange={(e) => setSelectedTableId(e.target.value)}
-                          className="field"
-                        >
-                          {tables.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.label} · {t.zone} ({t.capacity} seats)
-                            </option>
-                          ))}
-                        </select>
+                    {orderType === 'dine-in' ? (() => {
+                      const { inside, outside } = partitionTables(tables);
+                      const renderTableOption = (t: (typeof tables)[number]) => {
+                        const isSelected = selectedTableId === t.id;
+                        const isBusy = t.status !== 'available';
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setSelectedTableId(t.id)}
+                            className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors ${
+                              isSelected
+                                ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--foreground)]'
+                                : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:border-[var(--primary)]/50 hover:text-[var(--foreground)]'
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-1.5">
+                              <span className="text-xs font-bold text-[var(--foreground)] truncate">
+                                {t.label}
+                              </span>
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  isBusy ? 'bg-amber-400' : 'bg-emerald-400'
+                                }`}
+                                title={isBusy ? 'Active order' : 'Available'}
+                              />
+                            </div>
+                            <span className="mt-0.5 text-[11px] opacity-80">
+                              {t.zone} · {t.capacity} seats
+                            </span>
+                          </button>
+                        );
+                      };
+                      return (
+                        <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--background)]/60 p-3">
+                          <p className="text-xs font-semibold text-[var(--foreground)]">
+                            Choose Your Dine-In Table
+                          </p>
+                          <div>
+                            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)]">
+                              Inside Restaurant ({inside.length})
+                            </p>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {inside.map(renderTableOption)}
+                            </div>
+                          </div>
+                          {outside.length > 0 && (
+                            <div className="border-t border-[var(--border)] pt-2.5">
+                              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-300">
+                                Outside Restaurant ({outside.length})
+                              </p>
+                              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                                {outside.map(renderTableOption)}
+                              </div>
+                            </div>
+                          )}
+                          <p className="text-[11px] text-[var(--muted-foreground)]">
+                            Your order goes straight to the kitchen for your table — no packaging fee.
+                          </p>
+                        </div>
+                      );
+                    })() : (
+                      <div className="rounded-xl border border-[var(--primary)]/30 bg-[var(--primary)]/8 px-3.5 py-2.5 text-xs leading-relaxed text-[var(--foreground)]/90">
+                        After you place your order, our <strong className="text-[var(--primary)]">admin will assign your Pickup Table</strong>{' '}
+                        (4 Inside or 1 Outside) and instruct you live in your order tracker.
                       </div>
                     )}
 
@@ -803,7 +917,7 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                           htmlFor="cart-pickup-time"
                           className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]"
                         >
-                          Preferred Pickup Time (Sector 28 Counter)
+                          Preferred Pickup Time
                         </label>
                         <select
                           id="cart-pickup-time"
@@ -884,12 +998,13 @@ export function CartDrawer({ onNavigate }: CartDrawerProps) {
                         <span>
                           {submitting
                             ? 'Sending to Kitchen…'
-                            : orderType === 'dine-in'
-                            ? `Place Order · ${
-                                tables.find((t) => t.id === selectedTableId)?.label ||
-                                selectedTableId
-                              }`
-                            : `Place Pickup Order · ₹${grandTotal}`}
+                            : orderType === 'takeaway'
+                            ? `Place Pickup Order · ₹${grandTotal}`
+                            : (() => {
+                                const sel = tables.find((t) => t.id === selectedTableId);
+                                const zoneTag = sel ? ` (${getAreaLabel(getTableArea(sel))})` : '';
+                                return `Dine-In · ${sel?.label || selectedTableId}${zoneTag} · ₹${grandTotal}`;
+                              })()}
                         </span>
                       </button>
                     </div>

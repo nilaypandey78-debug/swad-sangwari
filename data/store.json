@@ -3992,100 +3992,50 @@
       "number": 1,
       "label": "Table 1",
       "capacity": 4,
-      "zone": "Main Hall",
+      "zone": "Inside",
       "status": "available",
       "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
+      "updatedAt": "2026-12-30T15:19:47.239Z"
     },
     {
       "id": "T2",
       "number": 2,
       "label": "Table 2",
       "capacity": 4,
-      "zone": "Main Hall",
+      "zone": "Inside",
       "status": "available",
       "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:25:20.488Z"
+      "updatedAt": "2026-12-30T15:19:47.239Z"
     },
     {
       "id": "T3",
       "number": 3,
       "label": "Table 3",
-      "capacity": 2,
-      "zone": "Main Hall",
+      "capacity": 4,
+      "zone": "Inside",
       "status": "available",
       "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
+      "updatedAt": "2026-12-30T15:19:47.239Z"
     },
     {
       "id": "T4",
       "number": 4,
       "label": "Table 4",
-      "capacity": 6,
-      "zone": "Family Lounge",
+      "capacity": 4,
+      "zone": "Inside",
       "status": "available",
       "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
+      "updatedAt": "2026-12-30T15:19:47.239Z"
     },
     {
       "id": "T5",
       "number": 5,
-      "label": "Table 5",
-      "capacity": 6,
-      "zone": "Family Lounge",
-      "status": "available",
-      "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
-    },
-    {
-      "id": "T6",
-      "number": 6,
-      "label": "Table 6",
+      "label": "Outside Table",
       "capacity": 4,
-      "zone": "Family Lounge",
+      "zone": "Outside",
       "status": "available",
       "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
-    },
-    {
-      "id": "T7",
-      "number": 7,
-      "label": "Table 7",
-      "capacity": 4,
-      "zone": "Window Side",
-      "status": "available",
-      "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
-    },
-    {
-      "id": "T8",
-      "number": 8,
-      "label": "Table 8",
-      "capacity": 8,
-      "zone": "Celebration Corner",
-      "status": "available",
-      "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
-    },
-    {
-      "id": "T9",
-      "number": 9,
-      "label": "Table 9",
-      "capacity": 2,
-      "zone": "Garden Patio",
-      "status": "available",
-      "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
-    },
-    {
-      "id": "T10",
-      "number": 10,
-      "label": "Table 10",
-      "capacity": 4,
-      "zone": "Garden Patio",
-      "status": "available",
-      "activeOrderIds": [],
-      "updatedAt": "2026-11-28T15:19:44.551Z"
+      "updatedAt": "2026-12-30T15:19:47.239Z"
     }
   ],
   "orders": [

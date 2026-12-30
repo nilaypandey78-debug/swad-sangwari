@@ -106,6 +106,11 @@ interface RestaurantContextValue {
   placeOrder: (input: PlaceOrderInput) => Promise<Order>;
   placeDirectOrder: (input: PlaceDirectOrderInput) => Promise<Order>;
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  assignOrderTable: (
+    orderId: string,
+    tableId: string | null,
+    options?: { markReady?: boolean }
+  ) => Promise<Order>;
   requestTableBill: (tableId: string) => Promise<void>;
   updateTable: (
     tableId: string,
@@ -1069,11 +1074,11 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         input.source || (input.tableId ? 'customer_qr' : 'customer_web');
 
       let matchedTable: TableInfo | undefined;
-      if (orderType === 'dine-in') {
+      if (input.tableId) {
         matchedTable = tables.find(
           (t) =>
-            t.id.toLowerCase() === (input.tableId || '').toLowerCase() ||
-            String(t.number) === String(input.tableId || '')
+            t.id.toLowerCase() === input.tableId!.toLowerCase() ||
+            String(t.number) === String(input.tableId)
         );
       }
 
@@ -1227,18 +1232,17 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         input.source || (input.tableId ? 'customer_qr' : 'customer_web');
 
       let matchedTable: TableInfo | undefined;
-      if (orderType === 'dine-in') {
-        if (!input.tableId) {
-          throw new Error('Table selection is required for dine-in orders.');
-        }
+      if (input.tableId) {
         matchedTable = tables.find(
           (t) =>
             t.id.toLowerCase() === input.tableId!.toLowerCase() ||
             String(t.number) === String(input.tableId)
         );
-        if (!matchedTable) {
+        if (orderType === 'dine-in' && !matchedTable) {
           throw new Error(`Table "${input.tableId}" not found.`);
         }
+      } else if (orderType === 'dine-in') {
+        throw new Error('Table selection is required for dine-in orders.');
       }
 
       if (orderSource !== 'waiter' && orderType === 'takeaway') {
@@ -1590,6 +1594,138 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     [tables]
   );
 
+  const assignOrderTable = useCallback(
+    async (
+      orderId: string,
+      tableId: string | null,
+      options?: { markReady?: boolean }
+    ): Promise<Order> => {
+      const existing = ordersRef.current.find((o) => o.id === orderId);
+      if (!existing) throw new Error('Order not found.');
+
+      const targetTable = tableId
+        ? tables.find(
+            (t) =>
+              t.id.toLowerCase() === tableId.toLowerCase() ||
+              String(t.number) === String(tableId)
+          )
+        : undefined;
+      if (tableId && !targetTable) {
+        throw new Error(`Pickup table "${tableId}" not found.`);
+      }
+
+      const nextStatus: OrderStatus =
+        options?.markReady && !['served', 'cancelled'].includes(existing.status)
+          ? 'ready'
+          : existing.status;
+      const now = new Date().toISOString();
+
+      if (backendModeRef.current === 'supabase' && !orderId.startsWith('ord_local_')) {
+        const { error } = await supabase
+          .from(SUPABASE_TABLES.orders)
+          .update({
+            table_id: targetTable ? targetTable.id : null,
+            table_label: targetTable ? targetTable.label : null,
+            status: nextStatus,
+            updated_at: now,
+          })
+          .eq('id', orderId);
+        if (error) {
+          throw new Error(error.message || 'Failed to assign pickup table.');
+        }
+
+        const updatedOrder: Order = {
+          ...existing,
+          tableId: targetTable?.id,
+          tableLabel: targetTable?.label,
+          status: nextStatus,
+          updatedAt: now,
+        };
+        if (!targetTable) {
+          delete updatedOrder.tableId;
+          delete updatedOrder.tableLabel;
+        }
+        const nextOrders = ordersRef.current.map((o) =>
+          o.id === orderId ? updatedOrder : o
+        );
+        setOrders(nextOrders);
+        setStats(computeStatsFromData(nextOrders, reviewsRef.current));
+
+        const affectedIds = Array.from(
+          new Set([existing.tableId, targetTable?.id].filter(Boolean) as string[])
+        );
+        if (affectedIds.length > 0) {
+          const updatedTablesMap = new Map<string, TableInfo>();
+          for (const tId of affectedIds) {
+            const tbl = tables.find((t) => t.id === tId);
+            if (!tbl) continue;
+            const recomputed = recomputeTableStatus(tbl, nextOrders);
+            await supabase
+              .from(SUPABASE_TABLES.tables)
+              .update(tableToRow(recomputed))
+              .eq('id', recomputed.id);
+            updatedTablesMap.set(recomputed.id, recomputed);
+          }
+          if (updatedTablesMap.size > 0) {
+            setTables((prev) =>
+              prev.map((t) => updatedTablesMap.get(t.id) || t)
+            );
+          }
+        }
+        return updatedOrder;
+      }
+
+      if (orderId.startsWith('ord_local_')) {
+        const updatedOrder: Order = {
+          ...existing,
+          status: nextStatus,
+          updatedAt: now,
+          ...(targetTable
+            ? { tableId: targetTable.id, tableLabel: targetTable.label }
+            : {}),
+        };
+        if (!targetTable) {
+          delete updatedOrder.tableId;
+          delete updatedOrder.tableLabel;
+        }
+        setOrders((prev) => {
+          const next = prev.map((o) => (o.id === orderId ? updatedOrder : o));
+          writeLocalOrders(next);
+          return next;
+        });
+        return updatedOrder;
+      }
+
+      const { res, data } = await safeJsonFetch<{
+        order?: Order;
+        tables?: TableInfo[];
+        error?: string;
+      }>(
+        `/api/orders/${encodeURIComponent(orderId)}/table`,
+        {
+          method: 'PATCH',
+          headers: getStaffHeaders(),
+          body: JSON.stringify({
+            tableId: targetTable ? targetTable.id : null,
+            markReady: Boolean(options?.markReady),
+          }),
+        },
+        'Could not reach the server to assign pickup table.'
+      );
+      if (!res.ok || !data.order) {
+        throw new Error(data.error || 'Failed to assign pickup table.');
+      }
+      setOrders((prev) =>
+        prev.map((o) => (o.id === data.order!.id ? data.order! : o))
+      );
+      if (Array.isArray(data.tables)) {
+        setTables(data.tables);
+      }
+      return data.order;
+    },
+    [tables]
+  );
+
   const requestTableBill = useCallback(async (tableId: string) => {
     if (backendModeRef.current === 'supabase') {
       const now = new Date().toISOString();
@@ -1724,7 +1860,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
           number: nextNumber,
           label: data.label?.trim() || `Table ${nextNumber}`,
           capacity: Math.max(1, Math.min(24, Number(data.capacity) || 4)),
-          zone: data.zone?.trim() || 'Main Hall',
+          zone: data.zone?.trim() || 'Inside',
           status: 'available',
           activeOrderIds: [],
           updatedAt: new Date().toISOString(),
@@ -2370,6 +2506,7 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
     placeOrder,
     placeDirectOrder,
     updateOrderStatus,
+    assignOrderTable,
     requestTableBill,
     updateTable,
     createTable,

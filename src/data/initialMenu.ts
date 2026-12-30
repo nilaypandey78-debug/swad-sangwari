@@ -3990,14 +3990,9 @@ export const INITIAL_ITEMS: MenuItem[] = [
 ];
 
 export const INITIAL_TABLES: TableInfo[] = [
-  { id: "T1", number: 1, label: "Table 1", capacity: 4, zone: "Main Hall", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T2", number: 2, label: "Table 2", capacity: 4, zone: "Main Hall", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T3", number: 3, label: "Table 3", capacity: 2, zone: "Main Hall", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T4", number: 4, label: "Table 4", capacity: 6, zone: "Family Lounge", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T5", number: 5, label: "Table 5", capacity: 6, zone: "Family Lounge", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T6", number: 6, label: "Table 6", capacity: 4, zone: "Family Lounge", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T7", number: 7, label: "Table 7", capacity: 4, zone: "Window Side", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T8", number: 8, label: "Table 8", capacity: 8, zone: "Celebration Corner", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T9", number: 9, label: "Table 9", capacity: 2, zone: "Garden Patio", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
-  { id: "T10", number: 10, label: "Table 10", capacity: 4, zone: "Garden Patio", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() }
+  { id: "T1", number: 1, label: "Table 1", capacity: 4, zone: "Inside", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
+  { id: "T2", number: 2, label: "Table 2", capacity: 4, zone: "Inside", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
+  { id: "T3", number: 3, label: "Table 3", capacity: 4, zone: "Inside", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
+  { id: "T4", number: 4, label: "Table 4", capacity: 4, zone: "Inside", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() },
+  { id: "T5", number: 5, label: "Outside Table", capacity: 4, zone: "Outside", status: "available", activeOrderIds: [], updatedAt: new Date().toISOString() }
 ];

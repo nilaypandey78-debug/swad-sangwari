@@ -151,19 +151,14 @@ create policy "swad_reviews_all" on public.swad_reviews for all to anon, authent
 drop policy if exists "swad_game_scores_all" on public.swad_game_scores;
 create policy "swad_game_scores_all" on public.swad_game_scores for all to anon, authenticated using (true) with check (true);
 
--- 10. Seed the 10 initial dining tables (idempotent)
+-- 10. Seed the 5 restaurant tables: 4 Inside + 1 Outside (idempotent)
 insert into public.swad_tables (id, number, label, capacity, zone, status, active_order_ids)
 values
-  ('T1', 1, 'Table 1', 4, 'Main Hall', 'available', '[]'::jsonb),
-  ('T2', 2, 'Table 2', 4, 'Main Hall', 'available', '[]'::jsonb),
-  ('T3', 3, 'Table 3', 2, 'Window Side', 'available', '[]'::jsonb),
-  ('T4', 4, 'Table 4', 4, 'Window Side', 'available', '[]'::jsonb),
-  ('T5', 5, 'Table 5', 6, 'Family Corner', 'available', '[]'::jsonb),
-  ('T6', 6, 'Table 6', 6, 'Family Corner', 'available', '[]'::jsonb),
-  ('T7', 7, 'Table 7', 4, 'Main Hall', 'available', '[]'::jsonb),
-  ('T8', 8, 'Table 8', 8, 'Celebration Booth', 'available', '[]'::jsonb),
-  ('T9', 9, 'Table 9', 2, 'Window Side', 'available', '[]'::jsonb),
-  ('T10', 10, 'Table 10', 4, 'Main Hall', 'available', '[]'::jsonb)
+  ('T1', 1, 'Table 1', 4, 'Inside', 'available', '[]'::jsonb),
+  ('T2', 2, 'Table 2', 4, 'Inside', 'available', '[]'::jsonb),
+  ('T3', 3, 'Table 3', 4, 'Inside', 'available', '[]'::jsonb),
+  ('T4', 4, 'Table 4', 4, 'Inside', 'available', '[]'::jsonb),
+  ('T5', 5, 'Outside Table', 4, 'Outside', 'available', '[]'::jsonb)
 on conflict (id) do nothing;
 
 -- 11. Enable Realtime broadcasting on live restaurant tables (idempotent)

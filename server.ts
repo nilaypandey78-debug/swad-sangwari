@@ -605,20 +605,19 @@ app.post('/api/orders', (req, res) => {
   }
 
   let table: TableInfo | undefined;
-  if (orderType === 'dine-in') {
-    if (!tableId) {
-      res.status(400).json({ error: 'Table selection is required for dine-in orders.' });
-      return;
-    }
+  if (tableId) {
     table = state.tables.find(
       (t) =>
         t.id.toLowerCase() === tableId.toLowerCase() ||
         String(t.number) === String(tableId)
     );
-    if (!table) {
+    if (orderType === 'dine-in' && !table) {
       res.status(404).json({ error: `Table "${tableId}" not found.` });
       return;
     }
+  } else if (orderType === 'dine-in') {
+    res.status(400).json({ error: 'Table selection is required for dine-in orders.' });
+    return;
   }
 
   const outOfStockItems: MenuItem[] = [];
@@ -819,6 +818,58 @@ app.patch('/api/orders/:id/status', (req, res) => {
   res.json({ order, table });
 });
 
+// Staff assigns or clears Pickup Table on an order (Admin instruction)
+app.patch('/api/orders/:id/table', (req, res) => {
+  if (!requireStaffToken(req, res)) return;
+  const { id } = req.params;
+  const { tableId, markReady } = req.body as {
+    tableId?: string | null;
+    markReady?: boolean;
+  };
+
+  const order = state.orders.find((o) => o.id === id);
+  if (!order) {
+    res.status(404).json({ error: 'Order not found.' });
+    return;
+  }
+
+  const prevTableId = order.tableId;
+  let nextTable: TableInfo | undefined;
+  if (tableId) {
+    nextTable = state.tables.find(
+      (t) =>
+        t.id.toLowerCase() === tableId.toLowerCase() ||
+        String(t.number) === String(tableId)
+    );
+    if (!nextTable) {
+      res.status(404).json({ error: `Table "${tableId}" not found.` });
+      return;
+    }
+    order.tableId = nextTable.id;
+    order.tableLabel = nextTable.label;
+  } else {
+    delete order.tableId;
+    delete order.tableLabel;
+  }
+
+  if (markReady && !['served', 'cancelled'].includes(order.status)) {
+    order.status = 'ready';
+  }
+  order.updatedAt = new Date().toISOString();
+
+  for (const tId of new Set([prevTableId, nextTable?.id].filter(Boolean) as string[])) {
+    const tbl = state.tables.find((t) => t.id === tId);
+    if (tbl) {
+      recomputeTableFromOrders(tbl);
+    }
+  }
+
+  saveState(state);
+  broadcast({ type: 'order:updated', payload: { order, table: nextTable } });
+  broadcast({ type: 'tables:changed', payload: state.tables });
+  res.json({ order, tables: state.tables });
+});
+
 // Customer requests bill from QR table view
 app.post('/api/tables/:id/request-bill', (req, res) => {
   const table = state.tables.find(
@@ -910,7 +961,7 @@ app.post('/api/tables', (req, res) => {
     number: nextNumber,
     label: label?.trim() || `Table ${nextNumber}`,
     capacity: Math.max(1, Math.min(24, Number(capacity) || 4)),
-    zone: zone?.trim() || 'Main Hall',
+    zone: zone?.trim() || 'Inside',
     status: 'available',
     activeOrderIds: [],
     updatedAt: new Date().toISOString(),
